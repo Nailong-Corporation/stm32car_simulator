@@ -1,6 +1,7 @@
 import './style.css';
 import { LineFollowModel } from './sim/line_follow';
 import { VehicleSimulator } from './sim/physics';
+import { DEFAULT_PHYSICS_PARAMS, type PhysicsModel } from './sim/vehicle_dynamics';
 import { TrackRenderer, type ViewportInsets } from './track/track_renderer';
 import { CarRenderer } from './car/car_renderer';
 import {
@@ -198,6 +199,33 @@ class App {
     if (selectMode) {
       selectMode.value = this.lineFollow.preset_route_enabled ? '1' : '0';
     }
+
+    const selectSpeedProfile = document.getElementById('selectSpeedProfile') as HTMLSelectElement | null;
+    if (selectSpeedProfile) {
+      selectSpeedProfile.value = String(this.lineFollow.speed_profile_id);
+    }
+
+    const p = this.vehicleSim.physics;
+    const selectPhysicsModel = document.getElementById('selectPhysicsModel') as HTMLSelectElement | null;
+    if (selectPhysicsModel) selectPhysicsModel.value = p.model;
+
+    const setRange = (id: string, valId: string, num: number, fmt: string) => {
+      const r = document.getElementById(id) as HTMLInputElement | null;
+      const v = document.getElementById(valId);
+      if (r) r.value = String(num);
+      if (v) v.textContent = fmt;
+    };
+    const massG = Math.round(p.mass_kg * 1000);
+    setRange('rangeMassG', 'valMassG', massG, `${massG} g`);
+    setRange('rangeDownforceMin', 'valDownforceMin', p.downforce_min_n, `${p.downforce_min_n.toFixed(1)} N`);
+    setRange('rangeDownforceMax', 'valDownforceMax', p.downforce_max_n, `${p.downforce_max_n.toFixed(1)} N`);
+    setRange('rangeMuStatic', 'valMuStatic', p.mu_static, p.mu_static.toFixed(2));
+    setRange('rangeMuKinetic', 'valMuKinetic', p.mu_kinetic, p.mu_kinetic.toFixed(2));
+
+    const chkFluct = document.getElementById('chkFluctuation') as HTMLInputElement | null;
+    if (chkFluct) chkFluct.checked = p.fluctuation_enabled;
+    const inputSeed = document.getElementById('inputFluctSeed') as HTMLInputElement | null;
+    if (inputSeed) inputSeed.value = String(p.fluct_seed);
 
     const selectRepeat = document.getElementById('selectRepeatCount') as HTMLSelectElement | null;
     if (selectRepeat) {
@@ -683,6 +711,90 @@ class App {
       this.updateHUD();
     });
 
+    // Speed Profile selector (1=STABLE, 2=FAST, 3=EXTREME)
+    const selectSpeedProfile = document.getElementById('selectSpeedProfile') as HTMLSelectElement | null;
+    selectSpeedProfile?.addEventListener('change', () => {
+      const id = parseInt(selectSpeedProfile.value, 10);
+      this.lineFollow.setSpeedProfile(id);
+      this.syncRuleControlsUI();
+      this.updateHUD();
+      this.showToast(`速度档位已切换：${this.lineFollow.profile.name}`, 'info', 2000);
+    });
+
+    // Vehicle Physics & Parameter Fluctuation Controls
+    const selectPhysicsModel = document.getElementById('selectPhysicsModel') as HTMLSelectElement | null;
+    selectPhysicsModel?.addEventListener('change', () => {
+      this.vehicleSim.setPhysicsParams({ model: selectPhysicsModel.value as PhysicsModel });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const rangeMassG = document.getElementById('rangeMassG') as HTMLInputElement | null;
+    rangeMassG?.addEventListener('input', () => {
+      this.vehicleSim.setPhysicsParams({ mass_kg: parseFloat(rangeMassG.value) / 1000.0 });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const rangeDfMin = document.getElementById('rangeDownforceMin') as HTMLInputElement | null;
+    rangeDfMin?.addEventListener('input', () => {
+      const fmin = parseFloat(rangeDfMin.value);
+      const fmax = Math.max(fmin, this.vehicleSim.physics.downforce_max_n);
+      this.vehicleSim.setPhysicsParams({ downforce_min_n: fmin, downforce_max_n: fmax });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const rangeDfMax = document.getElementById('rangeDownforceMax') as HTMLInputElement | null;
+    rangeDfMax?.addEventListener('input', () => {
+      const fmax = parseFloat(rangeDfMax.value);
+      const fmin = Math.min(fmax, this.vehicleSim.physics.downforce_min_n);
+      this.vehicleSim.setPhysicsParams({ downforce_min_n: fmin, downforce_max_n: fmax });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const rangeMuS = document.getElementById('rangeMuStatic') as HTMLInputElement | null;
+    rangeMuS?.addEventListener('input', () => {
+      const mus = parseFloat(rangeMuS.value);
+      const muk = Math.min(mus, this.vehicleSim.physics.mu_kinetic);
+      this.vehicleSim.setPhysicsParams({ mu_static: mus, mu_kinetic: muk });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const rangeMuK = document.getElementById('rangeMuKinetic') as HTMLInputElement | null;
+    rangeMuK?.addEventListener('input', () => {
+      const muk = parseFloat(rangeMuK.value);
+      const mus = Math.max(muk, this.vehicleSim.physics.mu_static);
+      this.vehicleSim.setPhysicsParams({ mu_static: mus, mu_kinetic: muk });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const chkFluct = document.getElementById('chkFluctuation') as HTMLInputElement | null;
+    chkFluct?.addEventListener('change', () => {
+      this.vehicleSim.setPhysicsParams({ fluctuation_enabled: chkFluct.checked });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const inputSeed = document.getElementById('inputFluctSeed') as HTMLInputElement | null;
+    inputSeed?.addEventListener('change', () => {
+      const seed = parseInt(inputSeed.value, 10);
+      this.vehicleSim.setPhysicsParams({ fluct_seed: Number.isFinite(seed) ? seed : 1 });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    const btnResetPhysics = document.getElementById('btnResetPhysics');
+    btnResetPhysics?.addEventListener('click', () => {
+      this.vehicleSim.setPhysicsParams({ ...DEFAULT_PHYSICS_PARAMS });
+      this.syncRuleControlsUI();
+      this.updateHUD();
+      this.showToast('物理参数已恢复默认 (200g / 1~5N / μs=0.75 / μk=0.55)', 'info', 2000);
+    });
+
     // Line Width slider & reset
     const rangeLineWidth = document.getElementById('rangeLineWidth') as HTMLInputElement | null;
     const valLineWidth = document.getElementById('valLineWidth');
@@ -983,6 +1095,14 @@ class App {
       } else {
         valEscTelemetry.innerHTML = `关闭 <small>1000µs</small>`;
       }
+    }
+
+    const valPhysicsLive = document.getElementById('valPhysicsLive');
+    if (valPhysicsLive) {
+      const t = this.vehicleSim.chassis.telemetry;
+      const gripPct = Math.round(t.grip_usage * 100);
+      const stateStr = t.sliding ? 'SLIP!' : `抓地${gripPct}%`;
+      valPhysicsLive.textContent = `F=${t.downforce_n.toFixed(2)}N · μ×${t.mu_scale.toFixed(2)} · ${stateStr}`;
     }
 
     // Vehicle Motion Telemetry

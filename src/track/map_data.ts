@@ -97,7 +97,7 @@ interface BuiltArc extends TrackArc {
   hEnd: number;
 }
 
-class LoopBuilder {
+export class LoopBuilder {
   public lines: BuiltLine[] = [];
   public arcs: BuiltArc[] = [];
   public cur: Point2D;

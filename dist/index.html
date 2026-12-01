@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>STM32 智能循迹小车 - 500Hz LADRC 竞赛仿真器</title>
-    <script type="module" crossorigin src="./assets/index-Ba577H4S.js"></script>
+    <script type="module" crossorigin src="./assets/index-By4BArEB.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-aHGpDaHH.css">
   </head>
   <body>
@@ -159,6 +159,14 @@
                 </select>
               </div>
               <div class="rule-item">
+                <label for="selectSpeedProfile">速度档位</label>
+                <select id="selectSpeedProfile" title="切换稳定版 / 快速版 / 极速版 (SPEED_PROFILE)">
+                  <option value="1">稳定版 STABLE</option>
+                  <option value="2">快速版 FAST</option>
+                  <option value="3">极速版 EXTREME</option>
+                </select>
+              </div>
+              <div class="rule-item">
                 <label for="selectRepeatCount">重复圈数</label>
                 <select id="selectRepeatCount">
                   <option value="1">1 圈 (单圈停)</option>
@@ -167,12 +175,67 @@
                   <option value="0">无限循环 (0)</option>
                 </select>
               </div>
+              <div class="rule-item">
+                <label for="selectPhysicsModel">物理模型</label>
+                <select id="selectPhysicsModel" title="摩擦刚体动力学 vs 理想纯滚转">
+                  <option value="friction">摩擦刚体 (Friction)</option>
+                  <option value="ideal">理想滚转 (Ideal)</option>
+                </select>
+              </div>
             </div>
             <div class="linewidth-row">
               <label for="rangeLineWidth">赛道线宽</label>
               <input type="range" id="rangeLineWidth" min="1.6" max="4.5" step="0.1" value="2.6" />
               <span class="val mono" id="valLineWidth">2.6 cm</span>
               <button class="btn-mini" id="btnResetLineWidth" title="恢复当前地图默认线宽">默认</button>
+            </div>
+          </div>
+
+          <div class="h-divider"></div>
+
+          <!-- Vehicle Physics & Parameter Fluctuation Controls -->
+          <div class="physics-section">
+            <div class="section-label">物理参数 &amp; 波动仿真</div>
+            <div class="linewidth-row">
+              <label for="rangeMassG">车重 (g)</label>
+              <input type="range" id="rangeMassG" min="50" max="600" step="10" value="200" />
+              <span class="val mono" id="valMassG">200 g</span>
+            </div>
+            <div class="linewidth-row">
+              <label for="rangeDownforceMin">负压下限</label>
+              <input type="range" id="rangeDownforceMin" min="0" max="6" step="0.2" value="1.0" />
+              <span class="val mono" id="valDownforceMin">1.0 N</span>
+            </div>
+            <div class="linewidth-row">
+              <label for="rangeDownforceMax">负压上限</label>
+              <input type="range" id="rangeDownforceMax" min="0" max="10" step="0.2" value="5.0" />
+              <span class="val mono" id="valDownforceMax">5.0 N</span>
+            </div>
+            <div class="linewidth-row">
+              <label for="rangeMuStatic">静摩擦 μ_s</label>
+              <input type="range" id="rangeMuStatic" min="0.20" max="1.50" step="0.05" value="0.75" />
+              <span class="val mono" id="valMuStatic">0.75</span>
+            </div>
+            <div class="linewidth-row">
+              <label for="rangeMuKinetic">动摩擦 μ_k</label>
+              <input type="range" id="rangeMuKinetic" min="0.10" max="1.50" step="0.05" value="0.55" />
+              <span class="val mono" id="valMuKinetic">0.55</span>
+            </div>
+            <div class="rules-grid">
+              <div class="rule-item">
+                <label class="toggle-label" title="开启车重、摩擦块、负压时变波动">
+                  <input type="checkbox" id="chkFluctuation" />
+                  <span>物理参数波动</span>
+                </label>
+              </div>
+              <div class="rule-item">
+                <label for="inputFluctSeed">波动种子</label>
+                <input type="number" id="inputFluctSeed" min="0" max="999999" step="1" value="1" />
+              </div>
+            </div>
+            <div class="linewidth-row">
+              <span class="val mono" id="valPhysicsLive">F=0.00N · μ×1.00 · 抓地0%</span>
+              <button class="btn-mini" id="btnResetPhysics" title="恢复 200g / 1~5N / 0.75 / 0.55 默认参数">默认</button>
             </div>
           </div>
 

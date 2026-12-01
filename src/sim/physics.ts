@@ -20,6 +20,13 @@ import {
   MOTOR_REVERSE_BRAKE_DECEL_CM_S2,
 } from './config';
 import { LineState, type EncoderCounts, type GrayObservation } from './types';
+import {
+  ChassisDynamics,
+  DEFAULT_PHYSICS_PARAMS,
+  normalizePhysicsParams,
+  PhysicsEnvironment,
+  type PhysicsParams,
+} from './vehicle_dynamics';
 
 export interface CarPose {
   x: number;          // cm
@@ -93,9 +100,25 @@ export class VehicleSimulator {
   public trajectory: Point2D[] = [];
   public max_trajectory_points = 8000;
 
-  constructor(follow: LineFollowModel) {
+  /** Physical plant: mass, downforce, tyre friction and their fluctuation. */
+  public physics: PhysicsParams = normalizePhysicsParams(DEFAULT_PHYSICS_PARAMS);
+  public environment: PhysicsEnvironment = new PhysicsEnvironment(this.physics);
+  public chassis: ChassisDynamics = new ChassisDynamics();
+
+  constructor(follow: LineFollowModel, physics?: Partial<PhysicsParams>) {
     this.follow = follow;
+    if (physics) {
+      this.physics = normalizePhysicsParams({ ...DEFAULT_PHYSICS_PARAMS, ...physics });
+      this.environment = new PhysicsEnvironment(this.physics);
+    }
     this.reset();
+  }
+
+  /** Update (part of) the physical parameters; takes effect immediately without zeroing live downforce. */
+  public setPhysicsParams(patch: Partial<PhysicsParams>): PhysicsParams {
+    this.physics = normalizePhysicsParams({ ...this.physics, ...patch });
+    this.environment.updateParams(this.physics);
+    return this.physics;
   }
 
   public reset(pose?: Partial<CarPose>): void {
@@ -119,6 +142,9 @@ export class VehicleSimulator {
     this.sim_time_s = 0;
     this.sim_time_ms = 0;
     this.trajectory = [{ x: this.pose.x, y: this.pose.y }];
+    this.environment.params = this.physics;
+    this.environment.reset();
+    this.chassis.reset();
     this.follow.setGrayHealth(true);
     this.gray_sensor.reset();
     this.updateSensors();
@@ -291,8 +317,8 @@ export class VehicleSimulator {
     this.encoder_counts.left = (this.encoder_counts.left + dl_ticks) & 0xffff;
     this.encoder_counts.right = (this.encoder_counts.right + dr_ticks) & 0xffff;
 
-    // 7. Vehicle Kinematics integration (Differential drive + optional bump disturbance)
-    const travel = (leftTravel + rightTravel) * 0.5;
+    // 7. Chassis integration: exact rolling ('ideal' or friction STICK regime),
+    //    rigid body + Coulomb friction once static grip is exceeded.
     let bumpRate = 0;
     if (this.bump_remaining_s > 0 && dt > 0) {
       const activeDt = Math.min(dt, this.bump_remaining_s);
@@ -302,17 +328,35 @@ export class VehicleSimulator {
         this.bump_yaw_rate_rad_s = 0;
       }
     }
-    const headingChange =
-      (leftTravel - rightTravel) / WHEEL_TRACK_CM + bumpRate * dt;
-    this.actual_yaw_rate_rad_s = dt > 0 ? headingChange / dt : 0;
+    const downforce = this.environment.step(dt, escThrottle);
+    if (this.physics.model === 'friction') {
+      const yawRate = this.chassis.advance(
+        this.pose,
+        this.physics,
+        this.environment,
+        oldLeft,
+        this.actual_left_speed,
+        oldRight,
+        this.actual_right_speed,
+        dt,
+        downforce,
+        bumpRate
+      );
+      this.actual_yaw_rate_rad_s = dt > 0 ? yawRate + bumpRate : 0;
+    } else {
+      const travel = (leftTravel + rightTravel) * 0.5;
+      const headingChange =
+        (leftTravel - rightTravel) / WHEEL_TRACK_CM + bumpRate * dt;
+      this.actual_yaw_rate_rad_s = dt > 0 ? headingChange / dt : 0;
 
-    const half = headingChange * 0.5;
-    const chord =
-      travel * (Math.abs(half) < 1e-8 ? 1 : Math.sin(half) / half);
-    const midHeading = this.pose.heading + half;
-    this.pose.x += chord * Math.cos(midHeading);
-    this.pose.y += chord * Math.sin(midHeading);
-    this.pose.heading += headingChange;
+      const half = headingChange * 0.5;
+      const chord =
+        travel * (Math.abs(half) < 1e-8 ? 1 : Math.sin(half) / half);
+      const midHeading = this.pose.heading + half;
+      this.pose.x += chord * Math.cos(midHeading);
+      this.pose.y += chord * Math.sin(midHeading);
+      this.pose.heading += headingChange;
+    }
 
     // Record trajectory
     const lastP = this.trajectory[this.trajectory.length - 1];

@@ -114,6 +114,10 @@ import {
   TURN_EXIT_ACCEL_ENABLED,
   WHEEL_TARGET_MAX_CM_S,
   WHEEL_TRACK_CM,
+  SPEED_PROFILE,
+  speedProfileParams,
+  type SpeedProfile,
+  PURE_CORNER_MIN_SPEED_CM_S,
 } from './config';
 import { OdometryModel, defaultOdometryCalibration } from './odometry';
 import {
@@ -136,6 +140,13 @@ import {
   SteerInnerLoopModel,
   steerOuterPdUpdate,
   steerInnerUpdate,
+  curveSpeedLimit,
+  linePreviewCurvature,
+  cornerSearchRadius,
+  frictionCircleSpeed,
+  frictionOuterWheelCap,
+  tractionSlew,
+  cornerCueDirection,
 } from './steer_control';
 import { EscModel } from './esc';
 import { graySelectForkPosition } from './gray_sensor';
@@ -191,6 +202,8 @@ export class LineFollowModel {
   public preset_route_enabled = false;
   public inner_mode: SteerInnerMode = SteerInnerMode.STEER_INNER_LADRC;
   public esc_enabled = Boolean(ESC_ENABLED);
+  /** Compile-time SPEED_PROFILE in firmware; runtime-switchable here. */
+  public speed_profile_id: number = SPEED_PROFILE;
   private configured_steps: RouteStep[] = [];
   private configured_callback?: (step_index: number) => void;
   private configured_repeat_count?: number;
@@ -274,6 +287,7 @@ export class LineFollowModel {
   public pure_corner_start_ms = 0;
   public pure_corner_start_cm = 0;
   public pure_corner_start_heading_rad = 0;
+  public pure_corner_start_speed_cm_s = 0;
 
   public sample_counts: EncoderCounts = { left: 0, right: 0 };
   public observation: GrayObservation = {
@@ -320,6 +334,15 @@ export class LineFollowModel {
   public setEscEnabled(enabled: boolean): void {
     this.esc_enabled = enabled;
     if (!enabled) this.esc.stop();
+  }
+
+  /** Select 1 = STABLE, 2 = FAST, 3 = EXTREME (firmware: -DSPEED_PROFILE=n). */
+  public setSpeedProfile(id: number): void {
+    this.speed_profile_id = speedProfileParams(id, this.esc_enabled).id;
+  }
+
+  public get profile(): SpeedProfile {
+    return speedProfileParams(this.speed_profile_id, this.esc_enabled);
   }
 
   public setRepeatCount(count: number): void {
@@ -545,6 +568,7 @@ export class LineFollowModel {
     this.pure_corner_start_ms = 0;
     this.pure_corner_start_cm = 0;
     this.pure_corner_start_heading_rad = 0;
+    this.pure_corner_start_speed_cm_s = 0;
 
     this.sample_counts = { left: 0, right: 0 };
     this.observation = {
@@ -823,10 +847,22 @@ export class LineFollowModel {
       OUTER_MAX_YAW_RATE_RAD_S
     );
     if (!outerRes.success) return { success: false, output: 0.0 };
-    const omega_ref = outerRes.output;
-    this.outer_omega_ref_rad_s = omega_ref;
     const fwd =
       0.5 * (this.odometry.left_speed_cm_s + this.odometry.right_speed_cm_s);
+    let omega_ref = outerRes.output;
+    /* Pure-pursuit curvature feedforward for |position| > 1 in pure line-follow:
+     * gives speed-proportional turning authority as soon as the bar sees a curve,
+     * while leaving straight-line tracking (|pos| <= 1) completely undisturbed. */
+    if (!this.preset_route_enabled && Math.abs(position) > 1.0 && fwd > 20.0) {
+      const blend = Math.min(1.0, Math.abs(position) - 1.0);
+      const kappa = linePreviewCurvature(position);
+      const sign = position >= 0.0 ? 1.0 : -1.0;
+      omega_ref = clampSym(
+        omega_ref + 0.85 * blend * sign * fwd * kappa,
+        OUTER_MAX_YAW_RATE_RAD_S
+      );
+    }
+    this.outer_omega_ref_rad_s = omega_ref;
     return steerInnerUpdate(
       this.inner_yaw,
       omega_ref,
@@ -1055,7 +1091,12 @@ export class LineFollowModel {
     }
     this.imu_yaw_rate_sample_valid = false;
 
-    const narrow = routeIsNarrowLine(obs);
+    const opposite_search_edge =
+      !this.preset_route_enabled &&
+      this.pure_corner_searching &&
+      obs.kind === GrayKind.GRAY_VALID &&
+      obs.position * this.pure_corner_dir <= -5.0;
+    const narrow = routeIsNarrowLine(obs) && !opposite_search_edge;
     if (narrow) {
       if (this.valid_count < LINE_CONFIRM_SAMPLES) ++this.valid_count;
     } else {
@@ -1190,9 +1231,8 @@ export class LineFollowModel {
     let step: RouteStep | undefined;
     let planning_step: RouteStep | undefined;
     let raw_cruise_speed = 0.0;
-    let base_speed = this.esc_enabled
-      ? LINE_FOLLOW_SPEED_ESC_CM_S
-      : LINE_FOLLOW_SPEED_NO_ESC_CM_S;
+    const profile = this.profile;
+    let base_speed = profile.line_speed_cm_s;
     let entry_speed_limit = 0.0;
     let planning_entry_speed = 0.0;
     let navigation_wheel_cap = WHEEL_TARGET_MAX_CM_S;
@@ -2112,23 +2152,15 @@ export class LineFollowModel {
         if (!this.preset_route_enabled) {
           this.pure_corner_searching = false;
           if (this.gray_bus_healthy) {
-            const left_bits = obs.line_mask & 0x07;
-            const right_bits = (obs.line_mask >> 5) & 0x07;
-            const uni_right =
-              (obs.line_mask & 0x18) !== 0 &&
-              obs.white_count >= 3 &&
-              right_bits >= 3 &&
-              left_bits === 0;
-            const uni_left =
-              (obs.line_mask & 0x18) !== 0 &&
-              obs.white_count >= 3 &&
-              left_bits >= 3 &&
-              right_bits === 0;
-            if (obs.position >= 3.5 || uni_right) {
+            /* One-sided wide pattern (centre + branch extending to one side)
+             * is a sharp-corner cue; the newest cue always wins so a stale
+             * opposite arm cannot send the search the wrong way. */
+            const cue = cornerCueDirection(obs.line_mask, obs.white_count);
+            if (obs.position >= 3.5 || cue > 0) {
               this.pure_corner_dir = 1;
               this.pure_corner_armed_ms = now_ms;
               this.pure_corner_armed_cm = this.odometry.distance_cm;
-            } else if (obs.position <= -3.5 || uni_left) {
+            } else if (obs.position <= -3.5 || cue < 0) {
               this.pure_corner_dir = -1;
               this.pure_corner_armed_ms = now_ms;
               this.pure_corner_armed_cm = this.odometry.distance_cm;
@@ -2151,6 +2183,24 @@ export class LineFollowModel {
             base_speed *
             (1.0 - (POSITION_CURVE_SLOWDOWN * Math.abs(obs.position)) / 7.0) *
             (1.0 - pure_slow);
+          /* Friction-limited curve governor (preview + measured curvature)
+           * and corner-entry cap while a one-sided corner cue is armed. */
+          base = curveSpeedLimit(
+            obs.position,
+            this.yaw_rate_rad_s,
+            0.5 * (this.odometry.left_speed_cm_s + this.odometry.right_speed_cm_s),
+            profile.lat_accel_cm_s2,
+            base
+          );
+          if (this.pure_corner_dir !== 0) {
+            base = Math.min(
+              base,
+              Math.max(
+                PURE_CORNER_MIN_SPEED_CM_S,
+                frictionCircleSpeed(cornerSearchRadius(0.0), profile.lat_accel_cm_s2)
+              )
+            );
+          }
         } else {
           base =
             base_speed *
@@ -2169,6 +2219,39 @@ export class LineFollowModel {
         if (!steerRes.success) {
           this.stop(LineStopReason.LINE_STOP_FAULT);
           return;
+        }
+        /* Preserve differential-drive yaw authority when steering is actively
+         * saturating while decelerating and still under-turning: braking both
+         * wheels at -maxDecel kills yaw acceleration. Once yaw rate catches up
+         * to omega_ref, allow the outer wheel to slow to the curve limit. */
+        const yaw_aligned =
+          Math.abs(this.outer_omega_ref_rad_s) > 0.5 &&
+          Math.sign(this.outer_omega_ref_rad_s) * this.yaw_rate_rad_s >=
+            0.85 * Math.abs(this.outer_omega_ref_rad_s);
+        if (
+          !this.preset_route_enabled &&
+          !yaw_aligned &&
+          Math.abs(steerRes.output) >= 0.35 * Math.max(next, 1.0)
+        ) {
+          const outer_measured = Math.max(
+            0.0,
+            this.odometry.left_speed_cm_s,
+            this.odometry.right_speed_cm_s
+          );
+          const outer_grip_cap = frictionOuterWheelCap(
+            this.yaw_rate_rad_s,
+            profile.lat_accel_cm_s2
+          );
+          const lifted = Math.max(
+            base,
+            Math.min(base_speed, Math.min(outer_measured, outer_grip_cap))
+          );
+          if (lifted > base) {
+            if (Math.abs(steerRes.output) >= 0.48 * Math.max(next, 1.0)) {
+              steerRes.output = (steerRes.output >= 0 ? 0.5 : -0.5) * lifted;
+            }
+            base = lifted;
+          }
         }
         this.outerTargets(base, steerRes.output, dt);
       } else {
@@ -2192,39 +2275,42 @@ export class LineFollowModel {
               this.hold_heading_rad = this.post_turn_heading_rad;
             }
           } else {
-            const can_corner_search =
-              this.gray_bus_healthy &&
-              obs.kind === GrayKind.GRAY_NONE &&
-              this.pure_corner_dir !== 0 &&
-              ((now_ms - this.pure_corner_armed_ms) >>> 0) <=
-                PURE_CORNER_MEMORY_MS &&
-              Math.abs(this.odometry.distance_cm - this.pure_corner_armed_cm) <=
-                PURE_CORNER_MEMORY_CM;
-            if (can_corner_search) {
-              this.pure_corner_searching = true;
-              this.pure_corner_start_ms = now_ms;
-              this.pure_corner_start_cm = this.odometry.distance_cm;
-              this.pure_corner_start_heading_rad = this.odometry.heading_rad;
-            } else {
-              this.pure_corner_searching = false;
-            }
+            this.pure_corner_searching = false;
           }
           this.abnormal_origin_cm = this.odometry.distance_cm;
         }
-        if (
-          !this.preset_route_enabled &&
-          (obs.kind === GrayKind.GRAY_AMBIGUOUS || !this.gray_bus_healthy)
-        ) {
-          this.pure_corner_searching = false;
+        if (!this.preset_route_enabled) {
+          /* Start the bounded corner search on the first all-white frame after
+           * a fresh one-sided cue, even if the abnormal phase began with a wide
+           * / ambiguous vertex pattern. A running search survives ambiguous
+           * vertex frames (it keeps sweeping instead of snapping back to the
+           * stale pre-corner heading); only a gray bus fault cancels it. */
+          if (!this.gray_bus_healthy) {
+            this.pure_corner_searching = false;
+          } else if (
+            !this.pure_corner_searching &&
+            obs.kind === GrayKind.GRAY_NONE &&
+            this.pure_corner_dir !== 0 &&
+            ((now_ms - this.pure_corner_armed_ms) >>> 0) <= PURE_CORNER_MEMORY_MS &&
+            Math.abs(this.odometry.distance_cm - this.pure_corner_armed_cm) <=
+              PURE_CORNER_MEMORY_CM
+          ) {
+            this.pure_corner_searching = true;
+            this.pure_corner_start_ms = now_ms;
+            this.pure_corner_start_cm = this.odometry.distance_cm;
+            this.pure_corner_start_heading_rad = this.odometry.heading_rad;
+            this.pure_corner_start_speed_cm_s = Math.max(
+              0.0,
+              this.odometry.left_speed_cm_s,
+              this.odometry.right_speed_cm_s
+            );
+            this.abnormal_origin_cm = this.odometry.distance_cm;
+          }
         }
         this.state = LineState.LINE_GAP_HOLD;
 
-        const hold_speed = this.esc_enabled
-          ? HOLD_SPEED_ESC_CM_S
-          : HOLD_SPEED_NO_ESC_CM_S;
-        const ambig_speed = this.esc_enabled
-          ? AMBIGUOUS_SPEED_ESC_CM_S
-          : AMBIGUOUS_SPEED_NO_ESC_CM_S;
+        const hold_speed = profile.hold_speed_cm_s;
+        const ambig_speed = profile.line_speed_cm_s;
         let base: number;
         if (this.preset_route_enabled) {
           const arc_clearing_hold =
@@ -2268,8 +2354,41 @@ export class LineFollowModel {
 
         let correction = 0.0;
         if (!this.preset_route_enabled && this.pure_corner_searching) {
+          const turned = this.odometry.heading_rad - this.pure_corner_start_heading_rad;
+          const search_radius = cornerSearchRadius(turned);
+          const fwd_meas =
+            0.5 * (this.odometry.left_speed_cm_s + this.odometry.right_speed_cm_s);
+          const search_yaw_cap = Math.min(OUTER_MAX_YAW_RATE_RAD_S, 10.5);
+          const target_w_mag = Math.min(
+            search_yaw_cap,
+            Math.max(fwd_meas, PURE_CORNER_MIN_SPEED_CM_S) / search_radius
+          );
+          const search_yaw_built =
+            this.pure_corner_dir * this.yaw_rate_rad_s >= 0.9 * target_w_mag;
+          /* Keep the outer wheel rolling while yaw rate is still ramping up so
+           * inner-wheel braking produces maximum yaw acceleration; once yaw
+           * rate reaches target, let the outer wheel slow down to the cornering
+           * cap so the bar does not whip past the line on recapture. */
+          const outer_measured = Math.max(
+            0.0,
+            this.odometry.left_speed_cm_s,
+            this.odometry.right_speed_cm_s
+          );
+          const search_base_cap = search_yaw_built
+            ? Math.min(
+                base,
+                frictionCircleSpeed(search_radius, profile.lat_accel_cm_s2) * 1.35
+              )
+            : Math.max(base, Math.min(outer_measured, this.pure_corner_start_speed_cm_s));
+          base = Math.max(
+            PURE_CORNER_MIN_SPEED_CM_S,
+            Math.min(
+              search_base_cap,
+              frictionOuterWheelCap(this.yaw_rate_rad_s, profile.lat_accel_cm_s2)
+            )
+          );
           const next = this.nextOuter(base, dt);
-          if (obs.kind === GrayKind.GRAY_VALID) {
+          if (obs.kind === GrayKind.GRAY_VALID && !opposite_search_edge) {
             const steerRes = this.computeTrackingSteering(
               obs.position,
               base,
@@ -2282,19 +2401,13 @@ export class LineFollowModel {
             }
             correction = steerRes.output;
           } else {
-            const fwd =
-              0.5 *
-              (this.odometry.left_speed_cm_s + this.odometry.right_speed_cm_s);
-            let omega_ref =
-              this.pure_corner_dir *
-              (Math.max(fwd, 25.0) / PURE_CORNER_SEARCH_RADIUS_CM);
-            omega_ref = clampSym(omega_ref, OUTER_MAX_YAW_RATE_RAD_S);
+            const omega_ref = this.pure_corner_dir * target_w_mag;
             this.outer_omega_ref_rad_s = omega_ref;
             const innerRes = steerInnerUpdate(
               this.inner_yaw,
               omega_ref,
               this.yaw_rate_rad_s,
-              fwd,
+              fwd_meas,
               this.heading_source === HeadingSource.HEADING_IMU,
               dt,
               0.5 * Math.max(next, 1.0),
@@ -2390,6 +2503,9 @@ export class LineFollowModel {
           fast_measured + BRAKING_DECEL_ENGAGE_LEAD_CM_S >= envelope_cap);
     }
 
+    /* Traction budget is enforced inside the speed loop (reference slew). */
+    this.speed.traction_accel_cm_s2 = profile.traction_accel_cm_s2;
+
     const speedRes = this.speed.updateDecel(
       this.left_target_cm_s,
       this.right_target_cm_s,
@@ -2477,6 +2593,6 @@ export class LineFollowModel {
     ) {
       return ESC_CORNER_THROTTLE;
     }
-    return ESC_CRUISE_THROTTLE;
+    return this.preset_route_enabled ? ESC_CRUISE_THROTTLE : this.profile.esc_cruise_throttle;
   }
 }

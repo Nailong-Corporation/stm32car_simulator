@@ -103,9 +103,15 @@ export const PURE_CURVE_SLOWDOWN_MAX = 0.35;
 export const PURE_CORNER_MEMORY_MS = 120;
 export const PURE_CORNER_MEMORY_CM = 10.0;
 export const PURE_CORNER_SEARCH_RADIUS_CM = 9.5;
-export const PURE_CORNER_SEARCH_MAX_CM = 26.0;
-export const PURE_CORNER_SEARCH_TIMEOUT_MS = 800;
-export const PURE_CORNER_SEARCH_MAX_TURN_RAD = 1.95;
+export const PURE_CORNER_SEARCH_MAX_CM = 40.0;
+export const PURE_CORNER_SEARCH_TIMEOUT_MS = 1200;
+export const PURE_CORNER_SEARCH_MAX_TURN_RAD = 3.3;
+/* Acute-corner search: after TIGHTEN_START the radius shrinks linearly to the
+ * pivot radius (inner wheel ~stopped) so 120°..135° corners are reachable. */
+export const PURE_CORNER_TIGHTEN_START_RAD = 1.0;
+export const PURE_CORNER_TIGHTEN_END_RAD = 1.6;
+export const PURE_CORNER_PIVOT_RADIUS_CM = 6.0;
+export const PURE_CORNER_MIN_SPEED_CM_S = 25.0;
 
 export const HEADING_HOLD_LOOKBACK_MS = 20;
 export const HEADING_HOLD_KP_RAD_S_PER_RAD = 4.5; /* motion_config.h HEADING_HOLD_KP_RAD_S_PER_RAD */
@@ -130,6 +136,113 @@ export const INTERFERENCE_TIMEOUT_MS = 400;
 export const INTERFERENCE_MAX_DISTANCE_CM = 15.0;
 export const POSE_BOUNDED_LOSS_MS = 2000;
 export const POSE_BOUNDED_LOSS_CM = 30.0;
+
+/* ==================== Physical Grip Model & Speed Profiles (motion_config.h) ==================== */
+/* Design-time physics used by the firmware to derive friction-limited speeds.
+ * They are NOT measured online: the stable profile assumes the worst case
+ * (minimum fan downforce, kinetic friction), the faster profiles progressively
+ * trust more grip. All values are generic and track-independent. */
+export const VEHICLE_MASS_KG = 0.2;
+export const GRAVITY_CM_S2 = 981.0;
+export const DOWNFORCE_MIN_N = 1.0;
+export const DOWNFORCE_MAX_N = 5.0;
+export const TIRE_MU_STATIC = 0.75;
+export const TIRE_MU_KINETIC = 0.55;
+
+export const SPEED_PROFILE_STABLE = 1;
+export const SPEED_PROFILE_FAST = 2;
+export const SPEED_PROFILE_EXTREME = 3;
+export const SPEED_PROFILE = SPEED_PROFILE_STABLE;
+
+/** Per-profile tunables (portable: only curve/line handling, no track geometry). */
+export interface SpeedProfileTable {
+  name: string;
+  line_speed_esc_cm_s: number;
+  line_speed_no_esc_cm_s: number;
+  hold_speed_esc_cm_s: number;
+  hold_speed_no_esc_cm_s: number;
+  /** Fan downforce the profile is allowed to rely on (N, only when ESC enabled). */
+  downforce_assumed_n: number;
+  /** Lateral (cornering) design friction coefficient. */
+  grip_mu: number;
+  /** Longitudinal / yaw-acceleration design friction coefficient. */
+  traction_mu: number;
+  /** Fan throttle on straights in pure line-follow (corners/braking use ESC_CORNER/BRAKE). */
+  esc_cruise_throttle: number;
+}
+
+export const SPEED_PROFILE_TABLES: Record<number, SpeedProfileTable> = {
+  [SPEED_PROFILE_STABLE]: {
+    name: '稳定版 STABLE',
+    line_speed_esc_cm_s: 120.0,
+    line_speed_no_esc_cm_s: 60.0,
+    hold_speed_esc_cm_s: 100.0,
+    hold_speed_no_esc_cm_s: 45.0,
+    downforce_assumed_n: DOWNFORCE_MIN_N,
+    grip_mu: 0.8 * TIRE_MU_KINETIC,
+    traction_mu: 0.85 * TIRE_MU_STATIC,
+    esc_cruise_throttle: 0.85,
+  },
+  [SPEED_PROFILE_FAST]: {
+    name: '快速版 FAST',
+    line_speed_esc_cm_s: 150.0,
+    line_speed_no_esc_cm_s: 75.0,
+    hold_speed_esc_cm_s: 120.0,
+    hold_speed_no_esc_cm_s: 55.0,
+    downforce_assumed_n: 2.0,
+    grip_mu: TIRE_MU_KINETIC,
+    traction_mu: 0.5 * (TIRE_MU_KINETIC + TIRE_MU_STATIC),
+    esc_cruise_throttle: 0.9,
+  },
+  [SPEED_PROFILE_EXTREME]: {
+    name: '极速版 EXTREME',
+    line_speed_esc_cm_s: 165.0,
+    line_speed_no_esc_cm_s: 90.0,
+    hold_speed_esc_cm_s: 140.0,
+    hold_speed_no_esc_cm_s: 65.0,
+    downforce_assumed_n: 3.5,
+    grip_mu: 0.9 * TIRE_MU_STATIC,
+    traction_mu: TIRE_MU_STATIC,
+    esc_cruise_throttle: 1.0,
+  },
+};
+
+/** Effective vertical acceleration (cm/s^2) seen by the tyres with downforce `f_n`. */
+export function gripGravityCmS2(downforce_n: number): number {
+  return GRAVITY_CM_S2 * (1.0 + downforce_n / (VEHICLE_MASS_KG * 9.81));
+}
+
+export interface SpeedProfile extends SpeedProfileTable {
+  id: number;
+  line_speed_cm_s: number;
+  hold_speed_cm_s: number;
+  /** Lateral acceleration budget for curve speed limits (cm/s^2). */
+  lat_accel_cm_s2: number;
+  /** Per-wheel target slew budget (cm/s^2). */
+  traction_accel_cm_s2: number;
+}
+
+export function speedProfileParams(id: number, esc_enabled: boolean): SpeedProfile {
+  const table = SPEED_PROFILE_TABLES[id] ?? SPEED_PROFILE_TABLES[SPEED_PROFILE_STABLE];
+  const resolvedId = SPEED_PROFILE_TABLES[id] ? id : SPEED_PROFILE_STABLE;
+  const f = esc_enabled ? table.downforce_assumed_n : 0.0;
+  const g_eff = gripGravityCmS2(f);
+  return {
+    ...table,
+    id: resolvedId,
+    line_speed_cm_s: esc_enabled ? table.line_speed_esc_cm_s : table.line_speed_no_esc_cm_s,
+    hold_speed_cm_s: esc_enabled ? table.hold_speed_esc_cm_s : table.hold_speed_no_esc_cm_s,
+    lat_accel_cm_s2: table.grip_mu * g_eff,
+    traction_accel_cm_s2: TRACTION_REAR_LOAD_SHARE * table.traction_mu * g_eff,
+  };
+}
+
+/** Rear-axle share of the normal load used for the traction budget. */
+export const TRACTION_REAR_LOAD_SHARE = 0.75;
+/** Pure-mode curve governor: minimum speed it may command (cm/s). */
+export const CURVE_GOVERNOR_MIN_SPEED_CM_S = 30.0;
+/** Measured-curvature estimate ignores speeds below this (cm/s). */
+export const CURVE_GOVERNOR_SPEED_FLOOR_CM_S = 20.0;
 
 /* ==================== ESC Suction Fan ==================== */
 export const ESC_ENABLED = 0;

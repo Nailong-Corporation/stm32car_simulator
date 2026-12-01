@@ -16,7 +16,119 @@ import {
   YAW_RATE_PID_INTEGRAL_LIMIT,
   YAW_RATE_PID_DERIVATIVE_TAU_S,
   ENCODER_YAW_DAMPING_CM_S_PER_RAD_S,
+  GRAY_SENSOR_PITCH_CM,
+  GRAY_FORWARD_OFFSET_CM,
+  CURVE_GOVERNOR_MIN_SPEED_CM_S,
+  CURVE_GOVERNOR_SPEED_FLOOR_CM_S,
+  PURE_CORNER_SEARCH_RADIUS_CM,
+  PURE_CORNER_PIVOT_RADIUS_CM,
+  PURE_CORNER_TIGHTEN_START_RAD,
+  PURE_CORNER_TIGHTEN_END_RAD,
+  WHEEL_TARGET_MAX_CM_S,
+  WHEEL_TRACK_CM,
 } from './config';
+
+/* ==================== Friction-aware cornering helpers (steer_control.c 1:1) ==================== */
+
+/** Pure-pursuit curvature (1/cm) needed to reach the line point seen by the bar. */
+export function linePreviewCurvature(position: number): number {
+  if (!Number.isFinite(position)) return 0.0;
+  const y = Math.abs(position) * 0.5 * GRAY_SENSOR_PITCH_CM;
+  const L = GRAY_FORWARD_OFFSET_CM;
+  return (2.0 * y) / (L * L + y * y);
+}
+
+/**
+ * Friction-limited curve speed: v <= sqrt(a_lat / kappa), where kappa is the
+ * larger of the bar preview curvature and the measured path curvature |w|/v.
+ */
+export function curveSpeedLimit(
+  position: number,
+  yaw_rate_rad_s: number,
+  forward_speed_cm_s: number,
+  lat_accel_cm_s2: number,
+  base_speed: number
+): number {
+  if (
+    !Number.isFinite(base_speed) ||
+    !Number.isFinite(lat_accel_cm_s2) ||
+    lat_accel_cm_s2 <= 0.0
+  ) {
+    return base_speed;
+  }
+  const k_preview = linePreviewCurvature(position);
+  const v = Number.isFinite(forward_speed_cm_s) ? forward_speed_cm_s : 0.0;
+  const w = Number.isFinite(yaw_rate_rad_s) ? Math.abs(yaw_rate_rad_s) : 0.0;
+  const k_meas = w / Math.max(v, CURVE_GOVERNOR_SPEED_FLOOR_CM_S);
+  const kappa = Math.max(k_preview, k_meas);
+  if (kappa <= 1.0e-6) return base_speed;
+  const cap = Math.max(CURVE_GOVERNOR_MIN_SPEED_CM_S, Math.sqrt(lat_accel_cm_s2 / kappa));
+  return Math.min(base_speed, cap);
+}
+
+/** Corner-search radius schedule: R0 first, then tighten towards a pivot for acute corners. */
+export function cornerSearchRadius(turned_rad: number): number {
+  const t = Number.isFinite(turned_rad) ? Math.abs(turned_rad) : 0.0;
+  if (t <= PURE_CORNER_TIGHTEN_START_RAD) return PURE_CORNER_SEARCH_RADIUS_CM;
+  if (t >= PURE_CORNER_TIGHTEN_END_RAD) return PURE_CORNER_PIVOT_RADIUS_CM;
+  const k =
+    (t - PURE_CORNER_TIGHTEN_START_RAD) /
+    (PURE_CORNER_TIGHTEN_END_RAD - PURE_CORNER_TIGHTEN_START_RAD);
+  return (
+    PURE_CORNER_SEARCH_RADIUS_CM +
+    (PURE_CORNER_PIVOT_RADIUS_CM - PURE_CORNER_SEARCH_RADIUS_CM) * k
+  );
+}
+
+/** Friction-limited speed on a circle of radius r (cm). */
+export function frictionCircleSpeed(radius_cm: number, lat_accel_cm_s2: number): number {
+  if (!Number.isFinite(radius_cm) || radius_cm <= 0.0 || !(lat_accel_cm_s2 > 0.0)) {
+    return 0.0;
+  }
+  return Math.sqrt(lat_accel_cm_s2 * radius_cm);
+}
+
+/**
+ * Outer-wheel speed cap from the measured yaw rate: centre speed may not
+ * exceed a_lat/|w|, the outer wheel runs |w|*W/2 faster than the centre.
+ */
+export function frictionOuterWheelCap(yaw_rate_rad_s: number, lat_accel_cm_s2: number): number {
+  const w = Number.isFinite(yaw_rate_rad_s) ? Math.abs(yaw_rate_rad_s) : 0.0;
+  if (!(lat_accel_cm_s2 > 0.0)) return 0.0;
+  if (w < 0.05) return WHEEL_TARGET_MAX_CM_S;
+  return Math.min(WHEEL_TARGET_MAX_CM_S, lat_accel_cm_s2 / w + 0.5 * WHEEL_TRACK_CM * w);
+}
+
+/** Traction slew: wheel target may rise by at most max_step per cycle (falls are free). */
+export function tractionSlew(previous: number, target: number, max_step: number): number {
+  if (!Number.isFinite(previous) || !Number.isFinite(target) || !(max_step > 0.0)) {
+    return target;
+  }
+  return target > previous + max_step ? previous + max_step : target;
+}
+
+/**
+ * Sharp-corner cue from a single wide region that contains the centre pair and
+ * extends clearly further to one side (L / acute-corner signature).
+ * @returns +1 right, -1 left, 0 none.
+ */
+export function cornerCueDirection(line_mask: number, white_count: number): number {
+  const mask = line_mask & 0xff;
+  if ((mask & 0x18) === 0 || white_count < 3) return 0;
+  let lo = -1;
+  let hi = -1;
+  for (let i = 0; i < 8; ++i) {
+    if ((mask >> i) & 1) {
+      if (lo < 0) lo = i;
+      hi = i;
+    }
+  }
+  const right_ext = hi - 3.5;
+  const left_ext = 3.5 - lo;
+  if (right_ext - left_ext >= 2.0) return 1;
+  if (left_ext - right_ext >= 2.0) return -1;
+  return 0;
+}
 
 export interface OuterPdState {
   integral: number;

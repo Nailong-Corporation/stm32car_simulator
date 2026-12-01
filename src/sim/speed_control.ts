@@ -26,7 +26,22 @@ import {
   BRAKING_DECEL_FADE_BAND_MIN_CM_S,
   BRAKING_DECEL_FADE_BAND_RATIO,
   BRAKING_DECEL_STEER_MIN_CM_S,
+  ESC_ENABLED,
+  SPEED_PROFILE,
+  speedProfileParams,
 } from './config';
+
+/** Compile-time default (firmware PROFILE_TRACTION_ACCEL_CM_S2). */
+export const DEFAULT_TRACTION_ACCEL_CM_S2 = speedProfileParams(
+  SPEED_PROFILE,
+  Boolean(ESC_ENABLED)
+).traction_accel_cm_s2;
+
+/** Rising reference limited to `step` per cycle above the previous reference. */
+export function tractionReference(previous: number, target: number, step: number): number {
+  if (!(step > 0.0) || !Number.isFinite(previous) || !Number.isFinite(target)) return target;
+  return target > previous + step ? previous + step : target;
+}
 
 export enum SpeedFault {
   SPEED_FAULT_NONE = 0,
@@ -52,6 +67,16 @@ export class SpeedControlModel {
   public reverse_pending = false;
   public fault = SpeedFault.SPEED_FAULT_NONE;
   public fault_wheel = 0;
+  /**
+   * Traction reference model: the wheel reference used by FF/PID may rise at
+   * most traction_accel_cm_s2 (tyre friction budget) so the motor never asks
+   * for more longitudinal / yaw acceleration than the contact can transmit.
+   * Falling targets pass through immediately. <= 0 disables the slew.
+   */
+  public traction_accel_cm_s2 = DEFAULT_TRACTION_ACCEL_CM_S2;
+  public left_ref_cm_s = 0;
+  public right_ref_cm_s = 0;
+  public ref_primed = false;
 
   constructor() {
     const config = {
@@ -78,6 +103,9 @@ export class SpeedControlModel {
     this.reverse_pending = false;
     this.fault = SpeedFault.SPEED_FAULT_NONE;
     this.fault_wheel = 0;
+    this.left_ref_cm_s = 0;
+    this.right_ref_cm_s = 0;
+    this.ref_primed = false;
   }
 
   private wheel(
@@ -294,6 +322,18 @@ export class SpeedControlModel {
     let r = 0;
     let l_over = 0;
     let r_over = 0;
+    if (fault === SpeedFault.SPEED_FAULT_NONE && this.traction_accel_cm_s2 > 0.0) {
+      if (!this.ref_primed) {
+        this.left_ref_cm_s = Math.max(0.0, lm);
+        this.right_ref_cm_s = Math.max(0.0, rm);
+        this.ref_primed = true;
+      }
+      const step = this.traction_accel_cm_s2 * dt;
+      lt = tractionReference(this.left_ref_cm_s, lt, step);
+      rt = tractionReference(this.right_ref_cm_s, rt, step);
+      this.left_ref_cm_s = lt;
+      this.right_ref_cm_s = rt;
+    }
     if (fault === SpeedFault.SPEED_FAULT_NONE) {
       const res = this.wheel(
         this.left,

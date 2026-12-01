@@ -6,8 +6,20 @@ import {
   MOTOR_MAX_ACCEL_CM_S2,
   MOTOR_MAX_DECEL_CM_S2,
   WHEEL_TRACK_CM,
+  SPEED_PROFILE_STABLE,
+  SPEED_PROFILE_FAST,
+  SPEED_PROFILE_EXTREME,
+  speedProfileParams,
 } from '../src/sim/config';
 import { Action, LineState, LineStopReason } from '../src/sim/types';
+import {
+  ChassisDynamics,
+  DEFAULT_PHYSICS_PARAMS,
+  normalizePhysicsParams,
+  PhysicsEnvironment,
+} from '../src/sim/vehicle_dynamics';
+import { curveGalleryCases } from '../src/track/curve_gallery';
+import { runGalleryCase } from './lib/gallery_runner';
 
 // Electrical stop is not a mechanical stop. A 100 cm/s rolling vehicle
 // must continue moving; coast and single-wheel short brake are distinct.
@@ -112,6 +124,110 @@ assert.equal(fFault.state, LineState.LINE_STOPPED);
 assert.equal(fFault.stop_reason, LineStopReason.LINE_STOP_FAULT);
 assert.ok(fFault.gray_fault_count >= 3);
 
+// Rigid-body Coulomb friction, downforce 1..5N, mass 200g & seeded fluctuation
+{
+  assert.equal(DEFAULT_PHYSICS_PARAMS.mass_kg, 0.2);
+  assert.equal(DEFAULT_PHYSICS_PARAMS.downforce_min_n, 1.0);
+  assert.equal(DEFAULT_PHYSICS_PARAMS.downforce_max_n, 5.0);
+  assert.equal(DEFAULT_PHYSICS_PARAMS.mu_static, 0.75);
+  assert.equal(DEFAULT_PHYSICS_PARAMS.mu_kinetic, 0.55);
+
+  // Normalization clamps mu_kinetic <= mu_static and downforce_min <= downforce_max
+  const norm = normalizePhysicsParams({
+    mu_static: 0.4,
+    mu_kinetic: 0.9,
+    downforce_min_n: 4.0,
+    downforce_max_n: 2.0,
+    mass_kg: Number.NaN,
+  });
+  assert.equal(norm.mu_static, 0.4);
+  assert.equal(norm.mu_kinetic, 0.4);
+  assert.equal(norm.downforce_min_n, 4.0);
+  assert.equal(norm.downforce_max_n, 4.0);
+  assert.equal(norm.mass_kg, 0.2);
+
+  // Seeded fluctuation reproducibility vs variation across seeds
+  const envA = new PhysicsEnvironment(
+    normalizePhysicsParams({ fluctuation_enabled: true, fluct_seed: 42 })
+  );
+  const envB = new PhysicsEnvironment(
+    normalizePhysicsParams({ fluctuation_enabled: true, fluct_seed: 42 })
+  );
+  const envC = new PhysicsEnvironment(
+    normalizePhysicsParams({ fluctuation_enabled: true, fluct_seed: 99 })
+  );
+  assert.equal(envA.massKg(), envB.massKg());
+  assert.notEqual(envA.massKg(), envC.massKg());
+  assert.equal(envA.muScale(120, 45), envB.muScale(120, 45));
+  assert.notEqual(envA.muScale(120, 45), envC.muScale(120, 45));
+  const fA = envA.step(0.002, 0.85);
+  const fB = envB.step(0.002, 0.85);
+  assert.equal(fA, fB);
+  assert.equal(envA.last_mu_scale, envA.muScale(120, 45));
+
+  // Mid-run setPhysicsParams preserves live fan downforce instead of zeroing it
+  for (let i = 0; i < 60; i++) envA.step(0.002, 0.85);
+  const liveDf = envA.last_downforce_n;
+  assert.ok(liveDf > 2.0, `expected built-up downforce > 2N, got ${liveDf}`);
+  envA.updateParams(normalizePhysicsParams({ ...envA.params, mass_kg: 0.25 }));
+  assert.ok(
+    Math.abs(envA.last_downforce_n - liveDf) < 1e-6,
+    `updating mass mid-run must preserve live downforce (${liveDf} -> ${envA.last_downforce_n})`
+  );
+
+  // High lateral acceleration breaks static friction at 0N downforce, sticks at 5N downforce
+  const dynLow = new ChassisDynamics();
+  const envLow = new PhysicsEnvironment(
+    normalizePhysicsParams({ downforce_source: 'fixed', downforce_fixed_n: 0 })
+  );
+  const poseLow = { x: 0, y: 0, heading: 0 };
+  dynLow.advance(poseLow, envLow.params, envLow, 180, 180, 60, 60, 0.002, 0.0, 0);
+  assert.equal(dynLow.telemetry.sliding, true, '0N downforce must slip under extreme lateral accel');
+  assert.ok(dynLow.telemetry.grip_usage >= 1.0, 'SLIP telemetry grip_usage must remain >= 1.0');
+
+  const dynHigh = new ChassisDynamics();
+  const envHigh = new PhysicsEnvironment(
+    normalizePhysicsParams({ downforce_source: 'fixed', downforce_fixed_n: 5.0 })
+  );
+  const poseHigh = { x: 0, y: 0, heading: 0 };
+  dynHigh.advance(poseHigh, envHigh.params, envHigh, 180, 180, 60, 60, 0.002, 5.0, 0);
+  assert.equal(dynHigh.telemetry.sliding, false, '5N downforce must hold static grip');
+}
+
+// Speed profiles (STABLE / FAST / EXTREME) & curve gallery spot-check under fluctuation
+{
+  const p1 = speedProfileParams(SPEED_PROFILE_STABLE, true);
+  const p2 = speedProfileParams(SPEED_PROFILE_FAST, true);
+  const p3 = speedProfileParams(SPEED_PROFILE_EXTREME, true);
+  assert.ok(p1.line_speed_cm_s < p2.line_speed_cm_s && p2.line_speed_cm_s < p3.line_speed_cm_s);
+  assert.ok(p1.lat_accel_cm_s2 < p2.lat_accel_cm_s2 && p2.lat_accel_cm_s2 < p3.lat_accel_cm_s2);
+
+  const cases = curveGalleryCases();
+  const findCase = (id: string) => {
+    const c = cases.find((x) => x.id === id);
+    assert.ok(c, `missing gallery case ${id}`);
+    return c!;
+  };
+  const fluct = { model: 'friction' as const, fluctuation_enabled: true, fluct_seed: 1001 };
+  // STABLE passes tight arc, sharp 90° and acute 135° even with worst-case 1N downforce + fluctuation
+  for (const id of ['arc90_r10_R', 'corner90_L', 'corner135_R', 's_r18_R']) {
+    const r = runGalleryCase(findCase(id), {
+      profile: SPEED_PROFILE_STABLE,
+      esc: true,
+      physics: { ...fluct, downforce_source: 'fixed', downforce_fixed_n: 1.0 },
+    });
+    assert.equal(r.passed, true, `STABLE must pass ${id} at 1N downforce, got ${r.reason}`);
+  }
+  // FAST & EXTREME are strictly faster than STABLE on smooth arcs (including R20)
+  for (const arcId of ['arc90_r50_R', 'arc90_r30_R', 'arc90_r20_R']) {
+    const rArc1 = runGalleryCase(findCase(arcId), { profile: SPEED_PROFILE_STABLE, esc: true, physics: fluct });
+    const rArc2 = runGalleryCase(findCase(arcId), { profile: SPEED_PROFILE_FAST, esc: true, physics: fluct });
+    const rArc3 = runGalleryCase(findCase(arcId), { profile: SPEED_PROFILE_EXTREME, esc: true, physics: fluct });
+    assert.ok(rArc1.passed && rArc2.passed && rArc3.passed, `${arcId} must pass all 3 profiles`);
+    assert.ok(rArc3.time_s < rArc2.time_s && rArc2.time_s < rArc1.time_s, `${arcId} timing must be EXTREME < FAST < STABLE`);
+  }
+}
+
 console.log(
-  'PASS: 500Hz finite drive/coast/brake inertia, encoder/pose consistency, bump impulse and gray bus fault'
+  'PASS: 500Hz finite drive/coast/brake inertia, Coulomb friction/downforce/fluctuation, speed profiles and curve gallery'
 );
