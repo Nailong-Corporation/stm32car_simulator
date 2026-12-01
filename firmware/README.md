@@ -80,3 +80,46 @@ Verification on the simulator side: `npm test` exits 0 (schemes 1/4 now pass Q6
 and reach the ring entrance, `maxIndex=10`), `npm run parity` is frame-identical
 for schemes 1-7 against firmware `59a7268`, and `npm run build` succeeds. The
 firmware repository was not modified.
+
+## 2026-11-12 `2e751de` follow-up (simulator only)
+
+The simulator `dev` branch now mirrors `car_stm32_school_competition` `main` at
+`2e751de`, without modifying the firmware repository. In addition to the
+updated route table (schemes 0-8), it mirrors the partial-bar passage/anchor
+rules, same-side short-link edge confirmation, 100 ms / 0.5 cm ordinary edge
+exit with a 0.30 rad heading gate, the 50 ms / 0.5 cm short-link edge limit,
+the close-corner R17 exception, and the per-scheme start pose. The simulator
+tracks the scheme 1 start-anchor mismatch in issue #4 and mirrors the firmware
+condition while that upstream route-table inconsistency is reviewed.
+
+Verification: `npx tsc --noEmit` passes, `npm test` exits 0 with current known
+route stops reported as `KNOWN`, and `node tests/firmware_parity.mjs` matches
+schemes 1-8 frame-for-frame (maximum target error 0.0043 cm/s, no threshold
+frames).
+
+## 2026-11-15 `4207868` follow-up (simulator only)
+
+The simulator `main` now mirrors `car_stm32_school_competition` `main` at
+`4207868` (`feat/INS-hexagon`), without touching the firmware repository. The
+`HEXAGON` polygon/pivot FSM is replaced by the INS `R = 32.5 cm` constant-speed
+arc, the dashed-row hold and the `turn_speed` unlock are ported, the R17/Q18/Q22/Q16
+close-corner rules and the 145/142 cm short-link early pivot are mirrored, and
+`DEFAULT_ROUTE_TABLE_C` is now a verbatim copy of the current `src/route_table.c`
+(schemes 0-10, `ROUTE_SCHEME_SELECT=1`).
+
+Two simulator-only models changed:
+
+- `advanceWheel()` now treats a zero duty on one channel as the TB6612 short
+  brake that `src/motor.c set_wheel()` selects (PWM low + STBY high), instead of
+  coasting with the 150 cm/s² limit. This removed a ~10° heading overshoot at the
+  end of every 50 cm/s single-wheel pivot.
+- `tests/firmware_parity.mjs` builds with `-std=gnu11` (the firmware's own
+  dialect; `M_PI` is not visible under `-std=c11 -pedantic`) and honours `CC`.
+
+Verification: `npx tsc --noEmit` passes, `npm test` exits 0, `npm run build`
+succeeds, and `node tests/firmware_parity.mjs` matches schemes 1-10 frame-for-frame
+(maximum target error 0.0031 cm/s, no threshold frames). Scheme 1 still stops in
+simulation after the first Q4/Q6 corner group: the axle leaves each 50 cm/s pivot
+~5 cm inside the next line and the 24 cm look-ahead bar (half span 3.85 cm) goes
+blind, while the real car completes with the same firmware. That remaining gap is
+a vehicle/sensor-model calibration, documented in the top-level `README.md`.
