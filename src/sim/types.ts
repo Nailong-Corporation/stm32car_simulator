@@ -1,6 +1,6 @@
 /**
  * STM32 Smart Car Simulator - Type Definitions
- * Exact parity with stm32_car/include/route.h, gray_sensor.h, odometry.h, line_follow.h
+ * Exact parity with stm32-car-lite include/{route.h, gray_sensor.h, odometry.h, line_follow.h, steer_control.h}
  */
 
 export enum Action {
@@ -10,19 +10,42 @@ export enum Action {
   STOP = 3,
   CUSTOM_TURN = 4,
   HEXAGON = 5,
+  FORK_LEFT = 6,
+  FORK_RIGHT = 7,
+}
+
+export enum CornerArcDisabledReason {
+  CORNER_ARC_ENABLED_OK = 0,
+  CORNER_ARC_DISABLED_CONFIG = 1,
+  CORNER_ARC_DISABLED_RADIUS = 2,
+  CORNER_ARC_DISABLED_ACTION = 3,
+  CORNER_ARC_DISABLED_NEXT_LEG = 4,
+  CORNER_ARC_DISABLED_BRAKE_OVERRUN = 5,
+  /* Convenience aliases */
+  NONE = 0,
+  CONFIG = 1,
+  RADIUS = 2,
+  ACTION = 3,
+  NEXT_LEG_SHORT = 4,
+  BRAKE_OVERRUN = 5,
+}
+
+export enum SteerInnerMode {
+  STEER_INNER_LADRC = 1,
+  STEER_INNER_PID = 2,
 }
 
 export interface RouteStep {
-  junction_count: number;  /* Maximum junctions before action; 0 ignores count */
-  turn_speed: number;      /* Maximum measured wheel speed before entering a turn, cm/s */
-  action: Action;
-  cruise_speed: number;    /* cm/s, not PWM */
-  angle_deg: number;       /* CUSTOM_TURN / HEXAGON: clockwise positive, unwrapped */
-  corner_arc_enabled: boolean;
-  segment_length_cm: number; /* START / previous action completion -> target; 0 means unknown */
-  short_link_cm?: number; /* Explicit full corner spacing; 0/omitted disables dead reckoning. */
-  turn_approach_cm?: number;  /* Absolute straight travel after grey confirmation; 0 uses the legacy approach. */
-  comment?: string;        /* Associated comment in route_table.c */
+  segment_length_cm: number;   /* 本段弧长里程门禁（cm，沿弯道/斜线累计）；0 表示仅按 junction_count 授权 */
+  junction_count: number;      /* 仅当 segment_length_cm == 0 时作路口计数授权；正段距时仅作诊断 */
+  action: Action;              /* 路口动作 */
+  cruise_speed: number;        /* 本段巡航速度上限（cm/s，非 PWM） */
+  turn_speed: number;          /* 入口/过弯/分叉过口轮速上限（cm/s） */
+  angle_deg: number;           /* CUSTOM_TURN / HEXAGON：目标角（度，右正左负）；其余填 0 */
+  corner_arc_enabled: boolean; /* 大角度转弯启用局部 INS 滚动圆弧；FORK/STRAIGHT/HEXAGON/STOP 填 false */
+  turn_approach_cm: number;    /* 非圆弧枢轴直走距离（cm，0 用 TURN_PIVOT_APPROACH_CM）；HEXAGON 用其设定入环距离 */
+  short_link_cm?: number;      /* Optional legacy field */
+  comment?: string;            /* Associated comment in route_table.c */
   rawLine?: string;
 }
 
@@ -38,12 +61,12 @@ export enum RouteState {
   ROUTE_RECOVERING = 8,
 }
 
-/* 三极管/横杠保持状态（route.h RouteBarHoldState）。 */
 export enum RouteBarHoldState {
   ROUTE_BAR_HOLD_NONE = 0,
   ROUTE_BAR_HOLD_PENDING = 1,
   ROUTE_BAR_HOLD_PASS = 2,
   ROUTE_BAR_HOLD_TARGET = 3,
+  ROUTE_BAR_HOLD_SIDE = 4, /* Partial passage evidence; no corner anchor until a fresh full bar */
 }
 
 export enum RouteFailure {
@@ -106,22 +129,15 @@ export interface HexagonNavigation {
   use_line: boolean;
   center_pending: boolean;
   exit_armed: boolean;
-  /* Pose-mode polygon drive (2026-11-06): target heading of the current
-   * inside-ring leg, whether the axle is pivoting, how many of the 7 ring
-   * turns are done, and the world coordinates of the next vertex. */
   target_heading: number;
   turning: boolean;
-  turn_index: number;
-  vertex_x_cm: number;
-  /** Ring speed plan (pivot at vertices, leg speed + braking envelope on edges). */
   speed_cm_s: number;
-  vertex_y_cm: number;
-  leg_start_cm: number;
-  /* Inside-ring leg line (from the vertex just passed to the next one) and the
-   * pose cross-track error against it, for the blind stretches beyond the bar. */
-  leg_from_x_cm: number;
-  leg_from_y_cm: number;
-  cross_cm: number;
+  /* Generic INS circular-arc state (R = HEXAGON_ARC_RADIUS_CM), dynamically anchored at entry. */
+  center_x_cm: number;
+  center_y_cm: number;
+  radius_err_cm: number;
+  arc_progress_rad: number;
+  last_alpha_rad: number;
 }
 
 export enum GrayKind {
@@ -135,7 +151,7 @@ export interface GrayObservation {
   raw_mask: number;       /* bit i = S_i; 1: line detected, 0: ground */
   line_mask: number;      /* After polarity & filter: 1 = target line */
   selected_mask: number;
-  white_count: number;
+  white_count: number;    /* 目标线路数 */
   region_count: number;
   position: number;       /* -7.0 to +7.0 weighted center */
   prefilter_mask: number;
@@ -163,9 +179,39 @@ export enum LineStopReason {
   LINE_STOP_TILT = 9,
 }
 
+export enum LineStartResult {
+  LINE_START_NONE = 0,
+  LINE_START_ACCEPTED = 1,
+  LINE_START_REJECTED_LINE = 2,
+  LINE_START_REJECTED_CALIBRATION = 3,
+  LINE_START_REJECTED_ROUTE = 4,
+  LINE_START_REJECTED_FAULT = 5,
+  LINE_START_ALREADY_RUNNING = 6,
+  LINE_START_AUTO_RESUMED = 7,
+}
+
 export enum HeadingSource {
   HEADING_ENCODER = 0,
   HEADING_IMU = 1,
+}
+
+export enum HeadingFallbackReason {
+  HEADING_FALLBACK_NONE = 0,
+  HEADING_FALLBACK_STARTUP = 1,
+  HEADING_FALLBACK_DATA = 2,
+  HEADING_FALLBACK_I2C = 3,
+}
+
+export enum HeadingSample {
+  HEADING_SAMPLE_OK = 0,
+  HEADING_SAMPLE_STALE = 1,
+  HEADING_SAMPLE_FAULT_I2C = 2,
+  HEADING_SAMPLE_FAULT_DATA = 3,
+}
+
+export interface HeadingHistorySample {
+  ms: number;
+  heading_rad: number;
 }
 
 export interface EncoderCounts {
@@ -185,7 +231,7 @@ export interface OdometryCalibration {
 }
 
 export interface MotorCommand {
-  left_pwm: number;   /* 0..255 */
+  left_pwm: number;   /* 0..255 (negative only when reverse braking enabled) */
   right_pwm: number;  /* 0..255 */
   left_forward: boolean;
   right_forward: boolean;

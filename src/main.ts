@@ -1,17 +1,36 @@
 import './style.css';
 import { LineFollowModel } from './sim/line_follow';
 import { VehicleSimulator } from './sim/physics';
-import { TrackRenderer } from './track/track_renderer';
+import { TrackRenderer, type ViewportInsets } from './track/track_renderer';
 import { CarRenderer } from './car/car_renderer';
+import {
+  getActiveTrackMap,
+  getAvailableTrackMaps,
+  setActiveTrackMap,
+  validateAndParseTrackMapJson,
+  exportTrackMapJson,
+  setLineWidthOverrideCm,
+  getEffectiveLineWidthCm,
+  setInterferenceEnabled,
+  isInterferenceEnabled,
+  type TrackMap,
+} from './track/map_data';
 import {
   parseRouteTableC,
   DEFAULT_ROUTE_TABLE_C,
   type ParseResult,
 } from './sim/route_parser';
-import { Action, RouteState, HexagonState, LineState, LineStopReason } from './sim/types';
+import {
+  Action,
+  GrayKind,
+  RouteState,
+  HexagonState,
+  LineState,
+  LineStopReason,
+  SteerInnerMode,
+} from './sim/types';
 import { CONTROL_PERIOD_S } from './sim/config';
 
-// Global Simulator State
 class App {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -22,13 +41,24 @@ class App {
   private vehicleSim: VehicleSimulator;
 
   private parseResult: ParseResult;
-  private rawSourceCode: string = DEFAULT_ROUTE_TABLE_C;
+  private rawSourceCode: string;
+  private customRouteLocked = false;
+
+  private currentInnerMode: SteerInnerMode = SteerInnerMode.STEER_INNER_LADRC;
+  private configuredRepeatCount = 1;
 
   private isRunning = false;
   private simSpeed = 1.0;
   private followCar = false;
   private timeAccumulator = 0;
   private lastRafTime = 0;
+
+  // Dynamic lap tracking relative to active TrackMap.start_point
+  private lapCount = 0;
+  private lapStartDistanceCm = 0;
+  private lapStartTimeS = 0;
+  private leftStartZone = false;
+  private toastTimer: number | null = null;
 
   // Pan and Zoom Interaction
   private isDragging = false;
@@ -43,33 +73,72 @@ class App {
     if (!context) throw new Error('Cannot get 2D context');
     this.ctx = context;
 
+    const initialMap = getActiveTrackMap();
+    this.rawSourceCode = initialMap.recommended_route_c ?? DEFAULT_ROUTE_TABLE_C;
     this.parseResult = parseRouteTableC(this.rawSourceCode);
+    this.configuredRepeatCount = this.parseResult.activeRepeatCount ?? 1;
 
     this.trackRenderer = new TrackRenderer(this.canvas);
     this.carRenderer = new CarRenderer(this.trackRenderer);
-    this.lineFollow = new LineFollowModel(this.parseResult.activeSteps);
+    this.lineFollow = new LineFollowModel(
+      this.parseResult.activeSteps,
+      this.parseResult.activePresetRouteEnabled
+    );
+    this.lineFollow.setEscEnabled(this.parseResult.activeEscEnabled);
+    this.lineFollow.setRepeatCount(this.configuredRepeatCount);
+    this.lineFollow.setInnerMode(this.currentInnerMode);
+
     this.vehicleSim = new VehicleSimulator(this.lineFollow);
 
     this.initCanvasSize();
     this.initUI();
     this.initEventListeners();
+    requestAnimationFrame(() => this.fitTrackToViewport());
 
-    // Start simulation loop
     this.lastRafTime = performance.now();
     requestAnimationFrame(this.loop.bind(this));
   }
 
+  private getViewportInsets(): ViewportInsets {
+    const dpr = window.devicePixelRatio || 1;
+    const topNav = document.querySelector('.top-nav') as HTMLElement | null;
+    const leftHud = document.getElementById('leftHud');
+    const floatingBar = document.getElementById('floatingBar');
+
+    const topNavBottom = topNav ? topNav.getBoundingClientRect().bottom : 58;
+    const leftHudCollapsed = leftHud ? leftHud.classList.contains('collapsed') : false;
+    const leftHudRight =
+      leftHud && !leftHudCollapsed ? leftHud.getBoundingClientRect().right : 12;
+    const barTop = floatingBar
+      ? floatingBar.getBoundingClientRect().top
+      : window.innerHeight - 80;
+
+    return {
+      top: Math.round((topNavBottom + 38) * dpr),
+      left: Math.round((leftHudRight + 72) * dpr),
+      right: Math.round(28 * dpr),
+      bottom: Math.round((window.innerHeight - barTop + 26) * dpr),
+    };
+  }
+
+  private fitTrackToViewport(): void {
+    this.trackRenderer.fitViewport(this.getViewportInsets());
+  }
+
   private initCanvasSize(): void {
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = window.innerWidth * dpr;
-    this.canvas.height = window.innerHeight * dpr;
-    this.trackRenderer.fitViewport(50);
+    this.canvas.width = Math.round(window.innerWidth * dpr);
+    this.canvas.height = Math.round(window.innerHeight * dpr);
+    this.fitTrackToViewport();
   }
 
   private initUI(): void {
     this.buildSensorArrayUI();
+    this.updateTrackMapSelectUI();
     this.updateSchemeSelectUI();
+    this.syncRuleControlsUI();
     this.renderRouteTableModal();
+    this.updateStatusPill();
     this.updateHUD();
   }
 
@@ -90,15 +159,33 @@ class App {
     }
   }
 
+  private updateTrackMapSelectUI(): void {
+    const select = document.getElementById('trackMapSelect') as HTMLSelectElement | null;
+    if (!select) return;
+
+    const activeId = getActiveTrackMap().id;
+    select.innerHTML = '';
+    getAvailableTrackMaps().forEach((map) => {
+      const opt = document.createElement('option');
+      opt.value = map.id;
+      opt.textContent = map.name;
+      if (map.id === activeId) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+  }
+
   private updateSchemeSelectUI(): void {
-    const select = document.getElementById('schemeSelect') as HTMLSelectElement;
+    const select = document.getElementById('schemeSelect') as HTMLSelectElement | null;
     if (!select) return;
 
     select.innerHTML = '';
-    this.parseResult.schemes.filter((sc) => sc.steps.length > 0).forEach((sc) => {
+    this.parseResult.schemes.forEach((sc) => {
       const opt = document.createElement('option');
       opt.value = sc.id.toString();
-      opt.textContent = `${sc.name} (${sc.steps.length}步)`;
+      const suffix = sc.steps.length > 0 ? `${sc.steps.length}步` : '纯巡线';
+      opt.textContent = `${sc.name} (${suffix})`;
       if (sc.id === this.parseResult.activeSchemeId) {
         opt.selected = true;
       }
@@ -106,41 +193,173 @@ class App {
     });
   }
 
+  private syncRuleControlsUI(): void {
+    const selectMode = document.getElementById('selectControlMode') as HTMLSelectElement | null;
+    if (selectMode) {
+      selectMode.value = this.lineFollow.preset_route_enabled ? '1' : '0';
+    }
+
+    const selectRepeat = document.getElementById('selectRepeatCount') as HTMLSelectElement | null;
+    if (selectRepeat) {
+      const rc = String(this.configuredRepeatCount);
+      if ([...selectRepeat.options].some((o) => o.value === rc)) {
+        selectRepeat.value = rc;
+      } else {
+        const opt = document.createElement('option');
+        opt.value = rc;
+        opt.textContent = `${rc} 圈`;
+        selectRepeat.appendChild(opt);
+        selectRepeat.value = rc;
+      }
+    }
+
+    const rangeWidth = document.getElementById('rangeLineWidth') as HTMLInputElement | null;
+    const valWidth = document.getElementById('valLineWidth');
+    const effWidth = getEffectiveLineWidthCm();
+    if (rangeWidth) rangeWidth.value = effWidth.toFixed(1);
+    if (valWidth) valWidth.textContent = `${effWidth.toFixed(1)} cm`;
+
+    const chkEsc = document.getElementById('chkEsc') as HTMLInputElement | null;
+    if (chkEsc) chkEsc.checked = this.lineFollow.esc_enabled;
+
+    const chkInterf = document.getElementById('chkInterference') as HTMLInputElement | null;
+    if (chkInterf) {
+      const enabled = isInterferenceEnabled();
+      chkInterf.checked = enabled;
+      this.trackRenderer.options.showInterference = enabled;
+    }
+
+    const chkCones = document.getElementById('chkCones') as HTMLInputElement | null;
+    if (chkCones) chkCones.checked = this.trackRenderer.options.showCones;
+
+    const chkDims = document.getElementById('chkDimensions') as HTMLInputElement | null;
+    if (chkDims) chkDims.checked = this.trackRenderer.options.showDimensions;
+
+    const btnInner = document.getElementById('btnInnerMode');
+    if (btnInner) {
+      const isLadrc = this.lineFollow.inner_mode === SteerInnerMode.STEER_INNER_LADRC;
+      btnInner.textContent = isLadrc ? '内环: LADRC' : '内环: PID';
+      btnInner.className = `ctrl-btn btn-inner-mode ${isLadrc ? 'active-ladrc' : 'active-pid'}`;
+    }
+
+    const customBadge = document.getElementById('customRouteBadge');
+    const btnUnlock = document.getElementById('btnUnlockRoute');
+    if (customBadge) customBadge.style.display = this.customRouteLocked ? 'inline-block' : 'none';
+    if (btnUnlock) btnUnlock.style.display = this.customRouteLocked ? 'inline-flex' : 'none';
+  }
+
+  private showToast(message: string, variant: 'info' | 'success' | 'error' = 'info', durationMs = 2600): void {
+    const el = document.getElementById('toastBanner');
+    if (!el) return;
+    el.textContent = message;
+    el.className = `toast-banner ${variant === 'info' ? '' : variant}`.trim();
+    el.style.display = 'block';
+
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => {
+      el.style.display = 'none';
+      this.toastTimer = null;
+    }, durationMs);
+  }
+
+  private resetLapTracker(): void {
+    this.lapCount = 0;
+    this.lapStartDistanceCm = 0;
+    this.lapStartTimeS = 0;
+    this.leftStartZone = false;
+  }
+
+  private updateLapTracker(): void {
+    const activeMap = getActiveTrackMap();
+    const startPt = activeMap.start_point;
+    const dist = this.lineFollow.odometry.distance_cm;
+    const distSinceLap = dist - this.lapStartDistanceCm;
+    const distToStart = Math.hypot(
+      this.vehicleSim.pose.x - startPt.x,
+      this.vehicleSim.pose.y - startPt.y
+    );
+
+    if (!this.leftStartZone && distSinceLap > 250 && distToStart > 25) {
+      this.leftStartZone = true;
+    } else if (this.leftStartZone && distSinceLap > 250 && distToStart <= 18.0) {
+      this.lapCount += 1;
+      const lapDuration = this.vehicleSim.sim_time_s - this.lapStartTimeS;
+      this.lapStartDistanceCm = dist;
+      this.lapStartTimeS = this.vehicleSim.sim_time_s;
+      this.leftStartZone = false;
+      this.showToast(
+        `🏁 完成第 ${this.lapCount} 圈！用时 ${lapDuration.toFixed(2)} s · 里程 ${distSinceLap.toFixed(0)} cm`,
+        'success',
+        3200
+      );
+    }
+  }
+
   private actionToString(action: Action): string {
     switch (action) {
-      case Action.LEFT: return 'LEFT (左转90°)';
-      case Action.RIGHT: return 'RIGHT (右转90°)';
-      case Action.STRAIGHT: return 'STRAIGHT (直行)';
-      case Action.STOP: return 'STOP (停止)';
-      case Action.CUSTOM_TURN: return 'CUSTOM_TURN (自定义转角)';
-      case Action.HEXAGON: return 'HEXAGON (环岛绕行)';
-      default: return 'UNKNOWN';
+      case Action.LEFT:
+        return 'LEFT (左转90°)';
+      case Action.RIGHT:
+        return 'RIGHT (右转90°)';
+      case Action.STRAIGHT:
+        return 'STRAIGHT (直行)';
+      case Action.STOP:
+        return 'STOP (终点停车)';
+      case Action.CUSTOM_TURN:
+        return 'CUSTOM_TURN (任意角)';
+      case Action.HEXAGON:
+        return 'HEXAGON (六边形环岛)';
+      case Action.FORK_LEFT:
+        return 'FORK_LEFT (Y型左分叉)';
+      case Action.FORK_RIGHT:
+        return 'FORK_RIGHT (Y型右分叉)';
+      default:
+        return 'UNKNOWN';
     }
   }
 
   private routeStateToString(state: RouteState): string {
     switch (state) {
-      case RouteState.ROUTE_FOLLOW: return 'ROUTE_FOLLOW (巡线)';
-      case RouteState.ROUTE_CANDIDATE: return 'ROUTE_CANDIDATE (候选识别)';
-      case RouteState.ROUTE_EXECUTING: return 'ROUTE_EXECUTING (动作执行)';
-      case RouteState.ROUTE_CLEARING: return 'ROUTE_CLEARING (离口去重)';
-      case RouteState.ROUTE_FINISHED: return 'ROUTE_FINISHED (路径完成)';
-      case RouteState.ROUTE_FAILED: return 'ROUTE_FAILED (导航故障)';
-      case RouteState.ROUTE_BRAKING: return 'ROUTE_BRAKING (入口减速)';
-      case RouteState.ROUTE_RECOVERING: return 'ROUTE_RECOVERING (找线恢复)';
-      default: return 'DISABLED';
+      case RouteState.ROUTE_FOLLOW:
+        return 'ROUTE_FOLLOW (巡线)';
+      case RouteState.ROUTE_CANDIDATE:
+        return 'ROUTE_CANDIDATE (候选识别)';
+      case RouteState.ROUTE_EXECUTING:
+        return 'ROUTE_EXECUTING (动作执行)';
+      case RouteState.ROUTE_CLEARING:
+        return 'ROUTE_CLEARING (离口去重)';
+      case RouteState.ROUTE_FINISHED:
+        return 'ROUTE_FINISHED (路径完成)';
+      case RouteState.ROUTE_FAILED:
+        return 'ROUTE_FAILED (导航故障)';
+      case RouteState.ROUTE_BRAKING:
+        return 'ROUTE_BRAKING (入口减速)';
+      case RouteState.ROUTE_RECOVERING:
+        return 'ROUTE_RECOVERING (找线恢复)';
+      case RouteState.ROUTE_DISABLED:
+      default:
+        return 'ROUTE_DISABLED (纯巡线)';
     }
   }
 
   private hexStateToString(state: HexagonState): string {
     switch (state) {
-      case HexagonState.HEXAGON_OFF: return 'HEXAGON_OFF (未激活)';
-      case HexagonState.HEXAGON_ENTERING: return 'HEXAGON_ENTERING (入环)';
-      case HexagonState.HEXAGON_FOLLOWING: return 'HEXAGON_FOLLOWING (环内巡线)';
-      case HexagonState.HEXAGON_EXIT_CANDIDATE: return 'EXIT_CANDIDATE (出口候选)';
-      case HexagonState.HEXAGON_EXITING: return 'HEXAGON_EXITING (出环)';
-      case HexagonState.HEXAGON_DONE: return 'HEXAGON_DONE (完成)';
-      default: return 'OFF';
+      case HexagonState.HEXAGON_OFF:
+        return 'HEXAGON_OFF';
+      case HexagonState.HEXAGON_ENTERING:
+        return 'HEXAGON_ENTERING (入环)';
+      case HexagonState.HEXAGON_FOLLOWING:
+        return 'HEXAGON_FOLLOWING (环内)';
+      case HexagonState.HEXAGON_EXIT_CANDIDATE:
+        return 'EXIT_CANDIDATE (出口候选)';
+      case HexagonState.HEXAGON_EXITING:
+        return 'HEXAGON_EXITING (出环)';
+      case HexagonState.HEXAGON_DONE:
+        return 'HEXAGON_DONE (完成)';
+      default:
+        return 'OFF';
     }
   }
 
@@ -155,80 +374,156 @@ class App {
     );
 
     if (schemeNameElem && activeScheme) {
-      schemeNameElem.textContent = activeScheme.name;
+      schemeNameElem.textContent = `${getActiveTrackMap().name} · ${activeScheme.name}`;
     }
     if (stepCountElem && activeScheme) {
-      stepCountElem.textContent = `共 ${activeScheme.steps.length} 步`;
+      stepCountElem.textContent =
+        activeScheme.steps.length > 0 ? `共 ${activeScheme.steps.length} 步` : '纯巡线 (0 步)';
     }
     if (codeViewer) {
       codeViewer.textContent = this.rawSourceCode;
     }
 
+    this.syncRuleControlsUI();
+
     if (!tbody || !activeScheme) return;
     tbody.innerHTML = '';
+
+    if (activeScheme.steps.length === 0) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td colspan="10" style="text-align:center;color:#94a3b8;padding:18px;">当前方案为纯巡线模式（PRESET_ROUTE_ENABLED = 0），不使用预设路径表。</td>`;
+      tbody.appendChild(tr);
+      return;
+    }
 
     activeScheme.steps.forEach((step, idx) => {
       const tr = document.createElement('tr');
       tr.id = `routeRow_${idx}`;
-      if (idx === this.lineFollow.route.index) {
+      if (this.lineFollow.preset_route_enabled && idx === this.lineFollow.route.index) {
         tr.className = 'active-step';
       }
 
       tr.innerHTML = `
         <td><strong>#${idx}</strong></td>
+        <td>${step.segment_length_cm.toFixed(1)} cm</td>
         <td>${step.junction_count}</td>
-        <td>${step.turn_speed} cm/s</td>
         <td><code>${Action[step.action] || step.action}</code></td>
         <td>${step.cruise_speed} cm/s</td>
+        <td>${step.turn_speed.toFixed(0)} cm/s</td>
         <td>${step.angle_deg > 0 ? '+' : ''}${step.angle_deg}°</td>
         <td>${step.corner_arc_enabled ? '✓' : '—'}</td>
-        <td>${step.segment_length_cm} cm</td>
+        <td>${step.turn_approach_cm.toFixed(1)} cm</td>
         <td><small>${step.comment || '—'}</small></td>
       `;
       tbody.appendChild(tr);
     });
   }
 
-  private loadScheme(schemeId: number): void {
-    const sc = this.parseResult.schemes.find((s) => s.id === schemeId);
+  private loadScheme(schemeId: number, applySchemeDefaults = true): void {
+    const sc =
+      this.parseResult.schemes.find((s) => s.id === schemeId) ||
+      this.parseResult.schemes[0];
     if (!sc) return;
 
-    this.parseResult.activeSchemeId = schemeId;
+    this.parseResult.activeSchemeId = sc.id;
     this.parseResult.activeSteps = sc.steps;
 
-    this.lineFollow.init(sc.steps, (completedStep) => {
-      console.log(`Route finished step: ${completedStep}`);
-    });
+    const presetEnabled = applySchemeDefaults
+      ? sc.presetRouteEnabled
+      : this.lineFollow.preset_route_enabled;
+    const escEnabled = applySchemeDefaults
+      ? Boolean(sc.defaultEscEnabled)
+      : this.lineFollow.esc_enabled;
+    const repeatCount = applySchemeDefaults
+      ? (sc.defaultRepeatCount ?? this.parseResult.activeRepeatCount ?? 1)
+      : this.configuredRepeatCount;
+
+    this.configuredRepeatCount = repeatCount;
+    this.lineFollow.init(
+      sc.steps,
+      (completedStep) => {
+        console.log(`Route finished step: ${completedStep}`);
+      },
+      presetEnabled,
+      repeatCount
+    );
+    this.lineFollow.setEscEnabled(escEnabled);
+    this.lineFollow.setInnerMode(this.currentInnerMode);
+
     this.vehicleSim.reset();
     this.timeAccumulator = 0;
     this.isRunning = false;
+    this.resetLapTracker();
+    this.updateSchemeSelectUI();
+    this.syncRuleControlsUI();
     this.updateStatusPill();
     this.renderRouteTableModal();
     this.updateHUD();
   }
 
-  private handleFileUpload(file: File): void {
+  private switchTrackMap(mapOrId: TrackMap | string): void {
+    const activeMap = setActiveTrackMap(mapOrId);
+    setLineWidthOverrideCm(null);
+    this.updateTrackMapSelectUI();
+    this.fitTrackToViewport();
+
+    if (!this.customRouteLocked) {
+      this.rawSourceCode = activeMap.recommended_route_c ?? DEFAULT_ROUTE_TABLE_C;
+      this.parseResult = parseRouteTableC(this.rawSourceCode);
+      this.updateSchemeSelectUI();
+      this.loadScheme(this.parseResult.activeSchemeId, true);
+    } else {
+      this.loadScheme(this.parseResult.activeSchemeId, false);
+    }
+  }
+
+  private handleRouteFileUpload(file: File): void {
     const reader = new FileReader();
     reader.onload = (e) => {
       const content = e.target?.result as string;
       if (!content) return;
 
+      this.customRouteLocked = true;
       this.rawSourceCode = content;
       this.parseResult = parseRouteTableC(content);
 
       this.updateSchemeSelectUI();
-      this.loadScheme(this.parseResult.activeSchemeId);
+      this.loadScheme(this.parseResult.activeSchemeId, true);
+      this.showToast(`📁 已加载路径表: ${file.name}（已锁定自定义路径）`, 'success');
+    };
+    reader.readAsText(file);
+  }
 
-      // Alert / toast
-      const statusPill = document.getElementById('simStatusPill');
-      if (statusPill) {
-        statusPill.innerHTML = `
-          <span class="status-dot"></span>
-          <span class="status-text">已加载: ${file.name}</span>
-        `;
+  private handleMapJsonUpload(file: File): void {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const content = e.target?.result as string;
+      if (!content) return;
+      try {
+        const parsedMap = validateAndParseTrackMapJson(content);
+        this.switchTrackMap(parsedMap);
+        this.showToast(`🗺️ 已导入赛道 JSON: ${parsedMap.name}`, 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.showToast(`❌ 赛道 JSON 校验失败: ${msg}`, 'error', 4200);
       }
     };
     reader.readAsText(file);
+  }
+
+  private exportCurrentTrackMap(): void {
+    const activeMap = getActiveTrackMap();
+    const jsonText = exportTrackMapJson(activeMap);
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeMap.id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    this.showToast(`📤 已导出当前赛道模板: ${activeMap.id}.json`, 'success');
   }
 
   private updateStatusPill(): void {
@@ -240,22 +535,28 @@ class App {
       pill.className = 'status-pill running';
       pill.innerHTML = `
         <span class="status-dot"></span>
-        <span class="status-text">仿真运行中 (RUNNING)</span>
+        <span class="status-text">仿真运行中 (500Hz)</span>
       `;
       playIcon.textContent = '⏸';
-    } else if (this.lineFollow.route.state === RouteState.ROUTE_FINISHED) {
+    } else if (
+      this.lineFollow.preset_route_enabled &&
+      this.lineFollow.route.state === RouteState.ROUTE_FINISHED
+    ) {
       pill.className = 'status-pill';
       pill.innerHTML = `
         <span class="status-dot"></span>
         <span class="status-text">已完成 (FINISHED)</span>
       `;
       playIcon.textContent = '▶';
-    } else if (this.lineFollow.state === LineState.LINE_STOPPED ||
-      this.lineFollow.route.state === RouteState.ROUTE_FAILED) {
+    } else if (
+      this.lineFollow.state === LineState.LINE_STOPPED ||
+      (this.lineFollow.preset_route_enabled &&
+        this.lineFollow.route.state === RouteState.ROUTE_FAILED)
+    ) {
       pill.className = 'status-pill stopped';
       pill.innerHTML = `
         <span class="status-dot"></span>
-        <span class="status-text">停止: ${LineStopReason[this.lineFollow.stop_reason]} (复位后重试)</span>
+        <span class="status-text">停止: ${LineStopReason[this.lineFollow.stop_reason]}</span>
       `;
       playIcon.textContent = '▶';
     } else {
@@ -268,52 +569,54 @@ class App {
     }
   }
 
+  private canvasCoordsFromEvent(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? this.canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? this.canvas.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  }
+
   private initEventListeners(): void {
-    // Window Resize -> Auto fit
     window.addEventListener('resize', () => {
       this.initCanvasSize();
     });
 
-    // Fit Viewport Button ("画面铺满")
+    // Fit Viewport Button
     const btnFit = document.getElementById('btnFitViewport');
-    if (btnFit) {
-      btnFit.addEventListener('click', () => {
-        this.trackRenderer.fitViewport(50);
-      });
-    }
+    btnFit?.addEventListener('click', () => {
+      this.fitTrackToViewport();
+    });
 
     // Play / Pause Button
     const btnPlay = document.getElementById('btnPlayPause');
-    if (btnPlay) {
-      btnPlay.addEventListener('click', () => {
-        this.isRunning = !this.isRunning;
-        if (this.isRunning) {
-          this.vehicleSim.requestStart();
-        }
-        this.updateStatusPill();
-      });
-    }
-
-    // Step Button
-    const btnStep = document.getElementById('btnStep');
-    if (btnStep) {
-      btnStep.addEventListener('click', () => {
-        this.isRunning = false;
+    btnPlay?.addEventListener('click', () => {
+      this.isRunning = !this.isRunning;
+      if (this.isRunning) {
         this.vehicleSim.requestStart();
-        this.vehicleSim.step(CONTROL_PERIOD_S);
-        this.updateStatusPill();
-        this.updateHUD();
-      });
-    }
+      }
+      this.updateStatusPill();
+    });
 
-    // Reset Button
+    // Step Button (2ms / 500Hz)
+    const btnStep = document.getElementById('btnStep');
+    btnStep?.addEventListener('click', () => {
+      this.isRunning = false;
+      this.vehicleSim.requestStart();
+      this.vehicleSim.step(CONTROL_PERIOD_S);
+      this.updateLapTracker();
+      this.updateStatusPill();
+      this.updateHUD();
+    });
+
+    // Reset Button (preserves user runtime toggles)
     const btnReset = document.getElementById('btnReset');
-    if (btnReset) {
-      btnReset.addEventListener('click', () => {
-        this.isRunning = false;
-        this.loadScheme(this.parseResult.activeSchemeId);
-      });
-    }
+    btnReset?.addEventListener('click', () => {
+      this.isRunning = false;
+      this.loadScheme(this.parseResult.activeSchemeId, false);
+    });
 
     // Speed multiplier buttons
     const speedButtons = document.querySelectorAll('.speed-btn');
@@ -325,27 +628,111 @@ class App {
       });
     });
 
-    // Scheme select change
-    const schemeSelect = document.getElementById('schemeSelect') as HTMLSelectElement;
-    if (schemeSelect) {
-      schemeSelect.addEventListener('change', () => {
-        this.loadScheme(parseInt(schemeSelect.value, 10));
-      });
-    }
+    // Track Map selector
+    const trackMapSelect = document.getElementById('trackMapSelect') as HTMLSelectElement | null;
+    trackMapSelect?.addEventListener('change', () => {
+      this.switchTrackMap(trackMapSelect.value);
+    });
 
-    // File Upload Button & File Input
+    // Scheme selector
+    const schemeSelect = document.getElementById('schemeSelect') as HTMLSelectElement | null;
+    schemeSelect?.addEventListener('change', () => {
+      this.loadScheme(parseInt(schemeSelect.value, 10), true);
+    });
+
+    // Control Mode selector (PRESET=0 vs PRESET=1)
+    const selectControlMode = document.getElementById('selectControlMode') as HTMLSelectElement | null;
+    selectControlMode?.addEventListener('change', () => {
+      const wantRoute = selectControlMode.value === '1';
+      if (!wantRoute) {
+        this.lineFollow.setPresetRouteEnabled(false);
+        this.updateStatusPill();
+        this.updateHUD();
+        return;
+      }
+
+      if (this.parseResult.activeSteps.length > 0) {
+        this.lineFollow.setPresetRouteEnabled(true);
+        this.updateStatusPill();
+        this.updateHUD();
+        return;
+      }
+
+      // Current scheme is 0-step pure follow; switch to first scheme with steps if available
+      const routeScheme = this.parseResult.schemes.find(
+        (sc) => sc.steps.length > 0 && sc.presetRouteEnabled
+      ) || this.parseResult.schemes.find((sc) => sc.steps.length > 0);
+      if (routeScheme) {
+        const keepEsc = this.lineFollow.esc_enabled;
+        this.loadScheme(routeScheme.id, true);
+        this.lineFollow.setEscEnabled(keepEsc);
+        this.syncRuleControlsUI();
+        this.showToast(`已切换至「${routeScheme.name}」以启用路径规划`, 'info', 2200);
+      } else {
+        selectControlMode.value = '0';
+        this.showToast('当前路径表无有效步骤，请先上传 route_table.c', 'error', 2800);
+      }
+    });
+
+    // Repeat Count selector
+    const selectRepeatCount = document.getElementById('selectRepeatCount') as HTMLSelectElement | null;
+    selectRepeatCount?.addEventListener('change', () => {
+      const count = parseInt(selectRepeatCount.value, 10);
+      this.configuredRepeatCount = Number.isFinite(count) ? count : 1;
+      this.lineFollow.setRepeatCount(this.configuredRepeatCount);
+      this.updateHUD();
+    });
+
+    // Line Width slider & reset
+    const rangeLineWidth = document.getElementById('rangeLineWidth') as HTMLInputElement | null;
+    const valLineWidth = document.getElementById('valLineWidth');
+    const btnResetLineWidth = document.getElementById('btnResetLineWidth');
+    rangeLineWidth?.addEventListener('input', () => {
+      const w = parseFloat(rangeLineWidth.value);
+      if (Number.isFinite(w) && w > 0) {
+        setLineWidthOverrideCm(w);
+        if (valLineWidth) valLineWidth.textContent = `${w.toFixed(1)} cm`;
+      }
+    });
+    btnResetLineWidth?.addEventListener('click', () => {
+      setLineWidthOverrideCm(null);
+      const defW = getEffectiveLineWidthCm();
+      if (rangeLineWidth) rangeLineWidth.value = defW.toFixed(1);
+      if (valLineWidth) valLineWidth.textContent = `${defW.toFixed(1)} cm`;
+    });
+
+    // Route File Upload
     const btnUpload = document.getElementById('btnUploadRoute');
-    const fileInput = document.getElementById('fileInput') as HTMLInputElement;
+    const fileInput = document.getElementById('fileInput') as HTMLInputElement | null;
     if (btnUpload && fileInput) {
       btnUpload.addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
         if (fileInput.files && fileInput.files[0]) {
-          this.handleFileUpload(fileInput.files[0]);
+          this.handleRouteFileUpload(fileInput.files[0]);
+          fileInput.value = '';
         }
       });
     }
 
-    // Drag and Drop Route Table C file
+    // TrackMap JSON Import & Export
+    const btnImportMap = document.getElementById('btnImportMap');
+    const mapFileInput = document.getElementById('mapFileInput') as HTMLInputElement | null;
+    if (btnImportMap && mapFileInput) {
+      btnImportMap.addEventListener('click', () => mapFileInput.click());
+      mapFileInput.addEventListener('change', () => {
+        if (mapFileInput.files && mapFileInput.files[0]) {
+          this.handleMapJsonUpload(mapFileInput.files[0]);
+          mapFileInput.value = '';
+        }
+      });
+    }
+
+    const btnExportMap = document.getElementById('btnExportMap');
+    btnExportMap?.addEventListener('click', () => {
+      this.exportCurrentTrackMap();
+    });
+
+    // Global Drag and Drop (.c/.h/.txt route_table OR .json TrackMap)
     const overlay = document.getElementById('dragOverlay');
     window.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -360,7 +747,12 @@ class App {
       e.preventDefault();
       if (overlay) overlay.style.display = 'none';
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-        this.handleFileUpload(e.dataTransfer.files[0]);
+        const f = e.dataTransfer.files[0];
+        if (f.name.toLowerCase().endsWith('.json')) {
+          this.handleMapJsonUpload(f);
+        } else {
+          this.handleRouteFileUpload(f);
+        }
       }
     });
 
@@ -369,43 +761,71 @@ class App {
     const modalBackdrop = document.getElementById('modalBackdrop');
     const btnCloseModal = document.getElementById('btnCloseModal');
     const btnReplaceFile = document.getElementById('btnReplaceFile');
+    const btnUnlockRoute = document.getElementById('btnUnlockRoute');
 
-    if (btnViewRoute && modalBackdrop) {
-      btnViewRoute.addEventListener('click', () => {
-        this.renderRouteTableModal();
-        modalBackdrop.style.display = 'flex';
-      });
-    }
-    if (btnCloseModal && modalBackdrop) {
-      btnCloseModal.addEventListener('click', () => {
-        modalBackdrop.style.display = 'none';
-      });
-    }
-    if (btnReplaceFile && fileInput) {
-      btnReplaceFile.addEventListener('click', () => fileInput.click());
-    }
+    btnViewRoute?.addEventListener('click', () => {
+      this.renderRouteTableModal();
+      if (modalBackdrop) modalBackdrop.style.display = 'flex';
+    });
+    btnCloseModal?.addEventListener('click', () => {
+      if (modalBackdrop) modalBackdrop.style.display = 'none';
+    });
+    modalBackdrop?.addEventListener('click', (e) => {
+      if (e.target === modalBackdrop) modalBackdrop.style.display = 'none';
+    });
+    btnReplaceFile?.addEventListener('click', () => fileInput?.click());
+    btnUnlockRoute?.addEventListener('click', () => {
+      this.customRouteLocked = false;
+      this.switchTrackMap(getActiveTrackMap().id);
+      this.showToast('已恢复当前赛道默认推荐路径表', 'info');
+    });
 
     // Checkbox toggles
-    const chkFollow = document.getElementById('chkFollowCar') as HTMLInputElement;
-    if (chkFollow) {
-      chkFollow.addEventListener('change', () => {
-        this.followCar = chkFollow.checked;
-      });
-    }
+    const chkFollow = document.getElementById('chkFollowCar') as HTMLInputElement | null;
+    chkFollow?.addEventListener('change', () => {
+      this.followCar = chkFollow.checked;
+    });
 
-    const chkDims = document.getElementById('chkDimensions') as HTMLInputElement;
-    if (chkDims) {
-      chkDims.addEventListener('change', () => {
-        this.trackRenderer.options.showDimensions = chkDims.checked;
-      });
-    }
+    const chkInterference = document.getElementById('chkInterference') as HTMLInputElement | null;
+    chkInterference?.addEventListener('change', () => {
+      setInterferenceEnabled(chkInterference.checked);
+      this.trackRenderer.options.showInterference = chkInterference.checked;
+    });
 
-    const chkComps = document.getElementById('chkComponents') as HTMLInputElement;
-    if (chkComps) {
-      chkComps.addEventListener('change', () => {
-        this.trackRenderer.options.showComponentLabels = chkComps.checked;
-      });
-    }
+    const chkCones = document.getElementById('chkCones') as HTMLInputElement | null;
+    chkCones?.addEventListener('change', () => {
+      this.trackRenderer.options.showCones = chkCones.checked;
+    });
+
+    const chkDims = document.getElementById('chkDimensions') as HTMLInputElement | null;
+    chkDims?.addEventListener('change', () => {
+      this.trackRenderer.options.showDimensions = chkDims.checked;
+    });
+
+    const chkEsc = document.getElementById('chkEsc') as HTMLInputElement | null;
+    chkEsc?.addEventListener('change', () => {
+      this.lineFollow.setEscEnabled(chkEsc.checked);
+      this.updateHUD();
+    });
+
+    // Inner Loop Mode Toggle (LADRC / PID)
+    const btnInnerMode = document.getElementById('btnInnerMode');
+    btnInnerMode?.addEventListener('click', () => {
+      this.currentInnerMode =
+        this.currentInnerMode === SteerInnerMode.STEER_INNER_LADRC
+          ? SteerInnerMode.STEER_INNER_PID
+          : SteerInnerMode.STEER_INNER_LADRC;
+      this.lineFollow.setInnerMode(this.currentInnerMode);
+      this.syncRuleControlsUI();
+      this.updateHUD();
+    });
+
+    // Lateral Bump Impulse Test Button
+    const btnBumpTest = document.getElementById('btnBumpTest');
+    btnBumpTest?.addEventListener('click', () => {
+      this.vehicleSim.injectBumpImpulse(4.5, 24);
+      this.showToast('💥 已注入侧向冲击扰动 (4.5 rad/s · 24 ms)', 'info', 1800);
+    });
 
     // HUD Collapse toggle
     const btnToggleHud = document.getElementById('btnToggleHud');
@@ -414,35 +834,43 @@ class App {
       btnToggleHud.addEventListener('click', () => {
         leftHud.classList.toggle('collapsed');
         btnToggleHud.textContent = leftHud.classList.contains('collapsed') ? '+' : '−';
+        requestAnimationFrame(() => this.fitTrackToViewport());
       });
     }
 
-    // Pan and Zoom with Mouse
+    // Pan and Zoom with Mouse (DPR-aware)
     this.canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
-      const mouseWorldBefore = this.trackRenderer.toWorld(e.clientX, e.clientY);
+      const pt = this.canvasCoordsFromEvent(e.clientX, e.clientY);
+      const mouseWorldBefore = this.trackRenderer.toWorld(pt.x, pt.y);
 
-      this.trackRenderer.transform.scale *= zoomFactor;
-      this.trackRenderer.transform.scale = Math.max(0.5, Math.min(25.0, this.trackRenderer.transform.scale));
+      this.trackRenderer.transform.scale = Math.max(
+        0.5,
+        Math.min(30.0, this.trackRenderer.transform.scale * zoomFactor)
+      );
 
-      const mouseWorldAfter = this.trackRenderer.toWorld(e.clientX, e.clientY);
-      this.trackRenderer.transform.offsetX += (mouseWorldAfter.x - mouseWorldBefore.x) * this.trackRenderer.transform.scale;
-      this.trackRenderer.transform.offsetY += (mouseWorldAfter.y - mouseWorldBefore.y) * this.trackRenderer.transform.scale;
+      const mouseWorldAfter = this.trackRenderer.toWorld(pt.x, pt.y);
+      this.trackRenderer.transform.offsetX +=
+        (mouseWorldAfter.x - mouseWorldBefore.x) * this.trackRenderer.transform.scale;
+      this.trackRenderer.transform.offsetY +=
+        (mouseWorldAfter.y - mouseWorldBefore.y) * this.trackRenderer.transform.scale;
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
       this.isDragging = true;
-      this.dragStartX = e.clientX;
-      this.dragStartY = e.clientY;
+      const pt = this.canvasCoordsFromEvent(e.clientX, e.clientY);
+      this.dragStartX = pt.x;
+      this.dragStartY = pt.y;
     });
 
     window.addEventListener('mousemove', (e) => {
       if (!this.isDragging) return;
-      const dx = e.clientX - this.dragStartX;
-      const dy = e.clientY - this.dragStartY;
-      this.dragStartX = e.clientX;
-      this.dragStartY = e.clientY;
+      const pt = this.canvasCoordsFromEvent(e.clientX, e.clientY);
+      const dx = pt.x - this.dragStartX;
+      const dy = pt.y - this.dragStartY;
+      this.dragStartX = pt.x;
+      this.dragStartY = pt.y;
       this.trackRenderer.transform.offsetX += dx;
       this.trackRenderer.transform.offsetY += dy;
     });
@@ -468,32 +896,100 @@ class App {
     for (let i = 0; i < 8; ++i) {
       const dot = document.getElementById(`sensorDot_${i}`);
       if (dot) {
-        if ((rawMask & (1 << i)) !== 0) {
-          dot.className = 'sensor-dot active';
-        } else {
-          dot.className = 'sensor-dot';
-        }
+        dot.className = (rawMask & (1 << i)) !== 0 ? 'sensor-dot active' : 'sensor-dot';
       }
     }
 
-    // Metric texts
     const valSensorPos = document.getElementById('valSensorPos');
     if (valSensorPos) valSensorPos.textContent = obs.position.toFixed(2);
 
     const valSensorKind = document.getElementById('valSensorKind');
     if (valSensorKind) {
       valSensorKind.textContent =
-        obs.kind === 0 ? 'VALID (有效)' : obs.kind === 1 ? 'NONE (丢线)' : 'AMBIGUOUS (歧义)';
+        obs.kind === GrayKind.GRAY_VALID
+          ? 'VALID (有效)'
+          : obs.kind === GrayKind.GRAY_NONE
+          ? 'NONE (丢线)'
+          : 'AMBIGUOUS (歧义)';
     }
 
     const valLineMask = document.getElementById('valLineMask');
     if (valLineMask) {
-      valLineMask.textContent = `0x${rawMask.toString(16).padStart(2, '0')} (${rawMask.toString(2).padStart(8, '0')})`;
+      valLineMask.textContent = `0x${rawMask.toString(16).padStart(2, '0')} (${rawMask
+        .toString(2)
+        .padStart(8, '0')})`;
     }
 
+    // Interference Hold Status
+    const valHoldStatus = document.getElementById('valHoldStatus');
+    if (valHoldStatus) {
+      if (
+        !this.lineFollow.gray_bus_healthy ||
+        this.lineFollow.stop_reason === LineStopReason.LINE_STOP_FAULT
+      ) {
+        valHoldStatus.textContent = '总线故障';
+        valHoldStatus.className = 'val badge badge-fault';
+      } else if (this.lineFollow.pure_corner_searching) {
+        valHoldStatus.textContent = '锐角搜线';
+        valHoldStatus.className = 'val badge badge-search';
+      } else if (
+        this.lineFollow.heading_hold_active ||
+        this.lineFollow.state === LineState.LINE_GAP_HOLD
+      ) {
+        valHoldStatus.textContent = '20ms航向保持';
+        valHoldStatus.className = 'val badge badge-hold';
+      } else {
+        valHoldStatus.textContent = '正常PD';
+        valHoldStatus.className = 'val badge badge-ok';
+      }
+    }
+
+    // Control Mode & 500Hz Cascade Telemetry
+    const valControlMode = document.getElementById('valControlMode');
+    if (valControlMode) {
+      valControlMode.textContent = this.lineFollow.preset_route_enabled
+        ? '路径规划 (PRESET=1)'
+        : '纯巡线 (PRESET=0)';
+    }
+
+    const valOuterOmegaRef = document.getElementById('valOuterOmegaRef');
+    if (valOuterOmegaRef) {
+      valOuterOmegaRef.innerHTML = `${this.lineFollow.outer_omega_ref_rad_s.toFixed(
+        2
+      )} <small>rad/s</small>`;
+    }
+
+    const valGyroYawRate = document.getElementById('valGyroYawRate');
+    if (valGyroYawRate) {
+      valGyroYawRate.innerHTML = `${this.lineFollow.yaw_rate_rad_s.toFixed(
+        2
+      )} <small>rad/s</small>`;
+    }
+
+    const valLesoZ2 = document.getElementById('valLesoZ2');
+    if (valLesoZ2) {
+      if (this.lineFollow.inner_mode === SteerInnerMode.STEER_INNER_LADRC) {
+        valLesoZ2.innerHTML = `${this.lineFollow.steer_ladrc.z2.toFixed(1)} <small>LADRC</small>`;
+      } else {
+        valLesoZ2.innerHTML = `${this.lineFollow.steer_ladrc.z2.toFixed(1)} <small>PID</small>`;
+      }
+    }
+
+    const valEscTelemetry = document.getElementById('valEscTelemetry');
+    if (valEscTelemetry) {
+      if (this.lineFollow.esc_enabled) {
+        const pct = Math.round(this.lineFollow.esc.throttle * 100);
+        valEscTelemetry.innerHTML = `${pct}% <small>${this.lineFollow.esc.pulse_us}µs</small>`;
+      } else {
+        valEscTelemetry.innerHTML = `关闭 <small>1000µs</small>`;
+      }
+    }
+
+    // Vehicle Motion Telemetry
     const valSpeedLinear = document.getElementById('valSpeedLinear');
     if (valSpeedLinear) {
-      const vLinear = (this.vehicleSim.actual_left_speed + this.vehicleSim.actual_right_speed) * 0.5;
+      const vLinear =
+        (this.vehicleSim.actual_left_speed + this.vehicleSim.actual_right_speed) * 0.5;
       valSpeedLinear.innerHTML = `${vLinear.toFixed(1)} <small>cm/s</small>`;
     }
 
@@ -504,12 +1000,16 @@ class App {
 
     const valSpeedLeft = document.getElementById('valSpeedLeft');
     if (valSpeedLeft) {
-      valSpeedLeft.innerHTML = `${this.vehicleSim.actual_left_speed.toFixed(1)} <small>cm/s</small>`;
+      valSpeedLeft.innerHTML = `${this.vehicleSim.actual_left_speed.toFixed(
+        1
+      )} <small>cm/s</small>`;
     }
 
     const valSpeedRight = document.getElementById('valSpeedRight');
     if (valSpeedRight) {
-      valSpeedRight.innerHTML = `${this.vehicleSim.actual_right_speed.toFixed(1)} <small>cm/s</small>`;
+      valSpeedRight.innerHTML = `${this.vehicleSim.actual_right_speed.toFixed(
+        1
+      )} <small>cm/s</small>`;
     }
 
     const valPwmLeft = document.getElementById('valPwmLeft');
@@ -524,13 +1024,17 @@ class App {
 
     const valCarCoords = document.getElementById('valCarCoords');
     if (valCarCoords) {
-      valCarCoords.textContent = `(${this.vehicleSim.pose.x.toFixed(1)}, ${this.vehicleSim.pose.y.toFixed(1)}) cm`;
+      valCarCoords.textContent = `(${this.vehicleSim.pose.x.toFixed(
+        1
+      )}, ${this.vehicleSim.pose.y.toFixed(1)}) cm`;
     }
 
     const valCarHeading = document.getElementById('valCarHeading');
     if (valCarHeading) {
       const deg = (this.vehicleSim.pose.heading * 180) / Math.PI;
-      valCarHeading.textContent = `${deg.toFixed(1)}° (${this.vehicleSim.pose.heading.toFixed(2)} rad)`;
+      valCarHeading.textContent = `${deg.toFixed(1)}° (${this.vehicleSim.pose.heading.toFixed(
+        2
+      )} rad)`;
     }
 
     const valCarDistance = document.getElementById('valCarDistance');
@@ -543,38 +1047,48 @@ class App {
       valSimTime.textContent = `${this.vehicleSim.sim_time_s.toFixed(3)} s`;
     }
 
+    const valLapCount = document.getElementById('valLapCount');
+    if (valLapCount) {
+      valLapCount.textContent = `${this.lapCount} 圈`;
+    }
+
     // Route Status
     const r = this.lineFollow.route;
     const curStep = r.steps[r.index];
 
     const valCurStepIdx = document.getElementById('valCurrentStepIndex');
-    if (valCurStepIdx) {
-      valCurStepIdx.textContent = `第 ${r.index} / ${r.count} 步`;
-    }
-
     const valCurAction = document.getElementById('valCurrentAction');
-    if (valCurAction && curStep) {
-      valCurAction.textContent = this.actionToString(curStep.action);
-    }
-
     const valRouteState = document.getElementById('valRouteState');
-    if (valRouteState) {
-      valRouteState.textContent = this.routeStateToString(r.state);
-    }
-
     const valHexState = document.getElementById('valHexState');
-    if (valHexState) {
-      valHexState.textContent = this.hexStateToString(r.hexagon.state);
-    }
-
     const valJunctionsSeen = document.getElementById('valJunctionsSeen');
-    if (valJunctionsSeen && curStep) {
-      valJunctionsSeen.textContent = `${r.junctions_seen} / ${curStep.junction_count || '∞'}`;
-    }
-
     const valStepComment = document.getElementById('valStepComment');
-    if (valStepComment && curStep) {
-      valStepComment.textContent = curStep.comment || '无动作备注';
+
+    if (!this.lineFollow.preset_route_enabled) {
+      if (valCurStepIdx) valCurStepIdx.textContent = '纯巡线模式 (无路径表)';
+      if (valCurAction) valCurAction.textContent = '连续闭环巡线';
+      if (valRouteState) valRouteState.textContent = this.routeStateToString(r.state);
+      if (valHexState) valHexState.textContent = 'HEXAGON_OFF';
+      if (valJunctionsSeen) valJunctionsSeen.textContent = '—';
+      if (valStepComment) valStepComment.textContent = '二次PD + 500Hz内环 + 20ms保持';
+    } else {
+      if (valCurStepIdx) valCurStepIdx.textContent = `第 ${r.index} / ${r.count} 步`;
+      if (valCurAction) {
+        valCurAction.textContent = curStep
+          ? this.actionToString(curStep.action)
+          : r.state === RouteState.ROUTE_FINISHED
+          ? '已完成 (DONE)'
+          : '—';
+      }
+      if (valRouteState) valRouteState.textContent = this.routeStateToString(r.state);
+      if (valHexState) valHexState.textContent = this.hexStateToString(r.hexagon.state);
+      if (valJunctionsSeen) {
+        valJunctionsSeen.textContent = curStep
+          ? `${r.junctions_seen} / ${curStep.junction_count || '∞'}`
+          : `${r.junctions_seen}`;
+      }
+      if (valStepComment) {
+        valStepComment.textContent = curStep?.comment || '—';
+      }
     }
   }
 
@@ -588,17 +1102,21 @@ class App {
 
       while (this.timeAccumulator >= dt) {
         this.vehicleSim.step(dt, false);
+        this.updateLapTracker();
         this.timeAccumulator -= dt;
 
-        // Controller STOP removes drive; let the physical vehicle coast before
-        // pausing simulation time. Pausing here while moving hid stop inertia.
         const controllerStopped =
           this.lineFollow.state === LineState.LINE_STOPPED ||
-          this.lineFollow.route.state === RouteState.ROUTE_FINISHED ||
-          this.lineFollow.route.state === RouteState.ROUTE_FAILED;
-        if (controllerStopped &&
-            Math.max(Math.abs(this.vehicleSim.actual_left_speed),
-                     Math.abs(this.vehicleSim.actual_right_speed)) < 0.05) {
+          (this.lineFollow.preset_route_enabled &&
+            (this.lineFollow.route.state === RouteState.ROUTE_FINISHED ||
+              this.lineFollow.route.state === RouteState.ROUTE_FAILED));
+        if (
+          controllerStopped &&
+          Math.max(
+            Math.abs(this.vehicleSim.actual_left_speed),
+            Math.abs(this.vehicleSim.actual_right_speed)
+          ) < 0.05
+        ) {
           this.isRunning = false;
           this.updateStatusPill();
           break;
@@ -606,11 +1124,19 @@ class App {
       }
     }
 
-    // Follow Car Camera Mode
+    // Follow Car Camera Mode (centered in unobstructed viewport area)
     if (this.followCar) {
-      const screenCar = this.trackRenderer.toScreen(this.vehicleSim.pose.x, this.vehicleSim.pose.y);
-      const targetScreenCenterX = this.canvas.width / 2;
-      const targetScreenCenterY = this.canvas.height / 2;
+      const screenCar = this.trackRenderer.toScreen(
+        this.vehicleSim.pose.x,
+        this.vehicleSim.pose.y
+      );
+      const insets = this.getViewportInsets();
+      const left = insets.left ?? 0;
+      const right = insets.right ?? 0;
+      const top = insets.top ?? 0;
+      const bottom = insets.bottom ?? 0;
+      const targetScreenCenterX = left + (this.canvas.width - left - right) / 2;
+      const targetScreenCenterY = top + (this.canvas.height - top - bottom) / 2;
       this.trackRenderer.transform.offsetX += (targetScreenCenterX - screenCar.x) * 0.1;
       this.trackRenderer.transform.offsetY += (targetScreenCenterY - screenCar.y) * 0.1;
     }
@@ -626,7 +1152,6 @@ class App {
   }
 }
 
-// Start App when DOM is ready
 window.addEventListener('DOMContentLoaded', () => {
   new App();
 });

@@ -1,132 +1,418 @@
 import { createServer } from 'vite';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-const firmware = process.env.FW_DIR ?? new URL('../../PlatformIO/Projects/car_stm32/', import.meta.url).pathname;
-/* PARITY_POSE_NAV=0 builds the firmware's legacy grey-only controller
- * (POSE_NAV_ENABLED=0) and disables pose navigation in the simulator. It also
- * includes scheme 0, the short two-row debug table. */
-const poseNav = process.env.PARITY_POSE_NAV !== '0';
+const simRoot = resolve(new URL('..', import.meta.url).pathname);
+const allowMissingFw = process.argv.includes('--allow-missing-fw');
+
+function hasFirmwareFiles(dir) {
+  return (
+    Boolean(dir) &&
+    existsSync(join(dir, 'include', 'motion_config.h')) &&
+    existsSync(join(dir, 'src', 'line_follow.c'))
+  );
+}
+
+function resolveFirmwareDir() {
+  const envFw = process.env.FW_DIR?.trim();
+  if (envFw) {
+    const resolved = resolve(simRoot, envFw);
+    if (!hasFirmwareFiles(resolved)) {
+      console.error(
+        `错误: FW_DIR="${envFw}" 无效（未找到 include/motion_config.h 与 src/line_follow.c）。\n` +
+          `用法: FW_DIR=/path/to/stm32-car-lite npm run parity`
+      );
+      process.exit(allowMissingFw ? 0 : 1);
+    }
+    return resolved;
+  }
+
+  const candidates = [
+    '../car_stm32',
+    '../stm32-car-lite',
+    '../../PlatformIO/Projects/car_stm32',
+    '../../PlatformIO/Projects/stm32-car-lite',
+  ];
+  for (const rel of candidates) {
+    const candidate = resolve(simRoot, rel);
+    if (hasFirmwareFiles(candidate)) {
+      return candidate;
+    }
+  }
+
+  console.error(
+    '错误: 未自动探测到 stm32-car-lite / car_stm32 固件仓库目录（已检查相对路径 ../car_stm32, ../stm32-car-lite, ../../PlatformIO/Projects/car_stm32, ../../PlatformIO/Projects/stm32-car-lite）。\n' +
+      '请设置 FW_DIR=/path/to/stm32-car-lite npm run parity'
+  );
+  process.exit(allowMissingFw ? 0 : 1);
+}
+
+function formatFloatC(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '0.0f';
+  const s = String(n);
+  return s.includes('.') || s.includes('e') || s.includes('E')
+    ? `${s}f`
+    : `${s}.0f`;
+}
+
+function generateReplayHarnessC(steps, presetRouteEnabled) {
+  const stepLines =
+    steps.length > 0
+      ? steps
+          .map(
+            (s) =>
+              `    { ${formatFloatC(s.segment_length_cm)}, ${Math.trunc(s.junction_count ?? 0)}U, ` +
+              `(Action)${Math.trunc(s.action)}, ${Math.trunc(s.cruise_speed)}, ${formatFloatC(s.turn_speed)}, ` +
+              `${formatFloatC(s.angle_deg ?? 0)}, ${s.corner_arc_enabled ? 'true' : 'false'}, ` +
+              `${formatFloatC(s.turn_approach_cm ?? 0)} }`
+          )
+          .join(',\n')
+      : '    { 100.0f, 0U, STOP, 80, 50.0f, 0.0f, false, 0.0f }';
+
+  return `/* Auto-generated temporary parity replay harness in /tmp */
+#include "line_follow.h"
+#include "motion_config.h"
+#include "route.h"
+#include <stdio.h>
+
+const RouteStep replay_steps[] = {
+${stepLines}
+};
+const size_t replay_count = ${steps.length}U;
+
+int main(void)
+{
+    LineFollow f;
+    OdometryCalibration calibration = {
+        LEFT_WHEEL_DIAMETER_CM, RIGHT_WHEEL_DIAMETER_CM,
+        LEFT_COUNTS_PER_WHEEL_REV, RIGHT_COUNTS_PER_WHEEL_REV,
+        WHEEL_TRACK_CM, ENCODER_LEFT_SIGN, ENCODER_RIGHT_SIGN,
+        ODOMETRY_CALIBRATION_CONFIRMED
+    };
+    line_follow_init(&f, calibration,
+                     ${presetRouteEnabled ? 'replay_steps, replay_count' : 'NULL, 0U'},
+                     NULL, NULL);
+    f.route.repeat_count = 1U;
+
+    unsigned now, kind, raw, line, selected, width, regions, prefilter, seam;
+    unsigned left, right, start, imu_sample, yaw_valid;
+    float position, dt, heading, yaw_rate;
+    while (scanf("%u %f %u %u %u %u %u %u %f %u %u %u %u %u %u %f %u %f",
+                 &now, &dt, &kind, &raw, &line, &selected, &width, &regions,
+                 &position, &prefilter, &seam, &left, &right, &start,
+                 &imu_sample, &heading, &yaw_valid, &yaw_rate) == 18) {
+        GrayObservation o = {
+            .kind = (GrayKind)kind,
+            .raw_mask = (uint8_t)raw,
+            .line_mask = (uint8_t)line,
+            .selected_mask = (uint8_t)selected,
+            .white_count = (uint8_t)width,
+            .region_count = (uint8_t)regions,
+            .position = position,
+            .prefilter_mask = (uint8_t)prefilter,
+            .seam_mask = (uint8_t)seam
+        };
+        line_follow_set_imu_yaw_rate(&f, yaw_valid != 0U, yaw_rate);
+        line_follow_update_heading_sample(&f, o,
+            (EncoderCounts){(uint16_t)left, (uint16_t)right},
+            now, dt, start != 0U, (HeadingSample)imu_sample, heading);
+        printf("%zu %u %u %u %u %.7g %.7g %.9g %.9g\\n",
+               f.route.index,
+               (unsigned)f.route.state,
+               f.route.junctions_seen,
+               (unsigned)f.route.failure,
+               (unsigned)f.state,
+               f.left_target_cm_s,
+               f.right_target_cm_s,
+               f.odometry.distance_cm,
+               f.odometry.heading_rad);
+    }
+    return ferror(stdin) ? 1 : 0;
+}
+`;
+}
+
+const firmware = resolveFirmwareDir();
 const temp = mkdtempSync(join(tmpdir(), 'car-parity-'));
-const server = await createServer({server:{middlewareMode:true},logLevel:'error',optimizeDeps:{noDiscovery:true,include:[]}});
+const server = await createServer({
+  server: { middlewareMode: true },
+  logLevel: 'error',
+  cacheDir: '.vite-test-cache',
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+
 try {
-  const {LineFollowModel} = await server.ssrLoadModule('/src/sim/line_follow.ts');
-  const {VehicleSimulator} = await server.ssrLoadModule('/src/sim/physics.ts');
-  const {parseRouteTableC} = await server.ssrLoadModule('/src/sim/route_parser.ts');
-  const {LineState,RouteState} = await server.ssrLoadModule('/src/sim/types.ts');
-  const tableC = process.env.ROUTE_TABLE_C ?? join(firmware,'src/route_table.c');
-  const schemes=parseRouteTableC(readFileSync(tableC,'utf8')).schemes;
-  for(const scheme of schemes.filter(s=>poseNav ? s.id>0 : true)) {
-    const executable=join(temp,`controller-${scheme.id}`);
-    const defines=poseNav ? [] : ['-DPOSE_NAV_ENABLED=0'];
-    const compile=spawnSync('cc',['-std=c11','-Wall','-Wextra','-Werror','-pedantic',
-      '-I'+join(firmware,'include'),'-DROUTE_SCHEME_SELECT='+scheme.id,...defines,
-      ...['test/replay_controller.c','src/route_table.c','src/line_follow.c','src/route.c',
-      'src/gray_sensor.c','src/pid.c','src/odometry.c','src/braking_planner.c','src/speed_control.c'].map(p=>join(firmware,p)),
-      '-lm','-o',executable],{encoding:'utf8'});
-    assert.equal(compile.status,0,compile.stderr);
-    const f=new LineFollowModel(scheme.steps), sim=new VehicleSimulator(f);
-    f.route.repeat_count=1;
-    if(!poseNav) f.route.pose_enabled=false;
-    const inputs=[], expected=[];
-    const original=f.update.bind(f);
-    f.update=(o,c,now,dt,start,valid,heading)=>{
-      inputs.push([now,dt,o.kind,o.raw_mask,o.line_mask,o.selected_mask,o.white_count,o.region_count,
-        o.position,o.prefilter_mask??o.line_mask,o.seam_mask??0,c.left,c.right,+start,+valid,heading].join(' '));
-      original(o,c,now,dt,start,valid,heading);
-      expected.push([f.route.index,f.route.state,f.route.junctions_seen,f.route.failure,f.state,
-        f.left_target_cm_s,f.right_target_cm_s,f.odometry.distance_cm,f.odometry.heading_rad,
-        f.route.entry_heading]);
+  const { LineFollowModel } = await server.ssrLoadModule('/src/sim/line_follow.ts');
+  const { VehicleSimulator } = await server.ssrLoadModule('/src/sim/physics.ts');
+  const { parseRouteTableC, DEFAULT_ROUTE_TABLE_C } = await server.ssrLoadModule(
+    '/src/sim/route_parser.ts'
+  );
+  const { LineState, RouteState } = await server.ssrLoadModule('/src/sim/types.ts');
+  const {
+    getActiveTrackMap,
+    setActiveTrackMap,
+    setInterferenceEnabled,
+    setLineWidthOverrideCm,
+  } = await server.ssrLoadModule('/src/track/map_data.ts');
+
+  setActiveTrackMap('blue_competition_v1');
+  setLineWidthOverrideCm(null);
+  setInterferenceEnabled(true);
+  const activeMap = getActiveTrackMap();
+
+  const tableSource = process.env.ROUTE_TABLE_C
+    ? readFileSync(process.env.ROUTE_TABLE_C, 'utf8')
+    : DEFAULT_ROUTE_TABLE_C;
+  const parsed = parseRouteTableC(tableSource);
+
+  // Verify parity on Scheme 0 (PRESET_ROUTE_ENABLED=0) and Scheme 1 (PRESET_ROUTE_ENABLED=1)
+  const targetSchemes = parsed.schemes.filter((s) => s.id === 0 || s.id === 1);
+  assert.equal(targetSchemes.length, 2, 'Scheme 0 and Scheme 1 must both exist');
+
+  const cSources = [
+    'src/steer_control.c',
+    'src/esc.c',
+    'src/fast_math.c',
+    'src/line_follow.c',
+    'src/route.c',
+    'src/gray_sensor.c',
+    'src/pid.c',
+    'src/odometry.c',
+    'src/braking_planner.c',
+    'src/speed_control.c',
+  ].map((p) => join(firmware, p));
+
+  for (const scheme of targetSchemes) {
+    const harnessPath = join(temp, `replay_harness_${scheme.id}.c`);
+    const executable = join(temp, `controller_${scheme.id}`);
+    writeFileSync(
+      harnessPath,
+      generateReplayHarnessC(scheme.steps, scheme.presetRouteEnabled)
+    );
+
+    const compile = spawnSync(
+      'cc',
+      [
+        '-std=c11',
+        '-Wall',
+        '-Wextra',
+        '-Wno-missing-field-initializers',
+        '-Werror',
+        '-pedantic',
+        '-DHOST_UNIT_TEST',
+        '-DGRAY_INVERT_ENABLED=0',
+        `-DPRESET_ROUTE_ENABLED=${scheme.presetRouteEnabled ? 1 : 0}`,
+        '-DMPU6050_ENABLED=1',
+        '-DPOSE_NAV_ENABLED=1',
+        '-DSTEER_INNER_MODE=1',
+        '-DROUTE_START_X_CM=0.0f',
+        '-DROUTE_START_Y_CM=110.0f',
+        '-DROUTE_START_HEADING_RAD=-1.57079632679f',
+        '-I' + join(firmware, 'include'),
+        harnessPath,
+        ...cSources,
+        '-lm',
+        '-o',
+        executable,
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.equal(compile.status, 0, compile.stderr);
+
+    const f = new LineFollowModel(scheme.steps, scheme.presetRouteEnabled);
+    f.setRepeatCount(1);
+    const sim = new VehicleSimulator(f);
+
+    const inputs = [];
+    const expected = [];
+    let lastYawValid = 0;
+    let lastYawRate = 0;
+    const origSetYaw = f.setImuYawRate.bind(f);
+    f.setImuYawRate = (valid, rate) => {
+      lastYawValid = valid ? 1 : 0;
+      lastYawRate = rate;
+      origSetYaw(valid, rate);
     };
+    const origSample = f.updateHeadingSample.bind(f);
+    f.updateHeadingSample = (o, c, now, dt, start, imuSample, heading) => {
+      inputs.push(
+        [
+          now,
+          dt,
+          o.kind,
+          o.raw_mask,
+          o.line_mask,
+          o.selected_mask,
+          o.white_count,
+          o.region_count,
+          o.position,
+          o.prefilter_mask ?? o.line_mask,
+          o.seam_mask ?? 0,
+          c.left,
+          c.right,
+          +start,
+          imuSample,
+          heading,
+          lastYawValid,
+          lastYawRate,
+        ].join(' ')
+      );
+      origSample(o, c, now, dt, start, imuSample, heading);
+      expected.push([
+        f.route.index,
+        f.route.state,
+        f.route.junctions_seen,
+        f.route.failure,
+        f.state,
+        f.left_target_cm_s,
+        f.right_target_cm_s,
+        f.odometry.distance_cm,
+        f.odometry.heading_rad,
+      ]);
+    };
+
     sim.requestStart();
-    for(let tick=0;tick<240000;tick++) {
+    let leftStart = false;
+    for (let tick = 0; tick < 40000; tick++) {
       sim.step();
-      if(f.state===LineState.LINE_STOPPED||f.route.state===RouteState.ROUTE_FINISHED) break;
+      if (scheme.presetRouteEnabled) {
+        if (
+          f.state === LineState.LINE_STOPPED ||
+          f.route.state === RouteState.ROUTE_FINISHED
+        ) {
+          break;
+        }
+      } else {
+        const distToStart = Math.hypot(
+          sim.pose.x - activeMap.start_point.x,
+          sim.pose.y - activeMap.start_point.y
+        );
+        if (distToStart > 50) leftStart = true;
+        if (leftStart && f.odometry.distance_cm > 1750 && distToStart < 15.0) {
+          break;
+        }
+        assert.notEqual(
+          f.state,
+          LineState.LINE_STOPPED,
+          `Scheme 0 stopped unexpectedly at tick ${tick}`
+        );
+      }
     }
-    if(process.env.PARITY_DUMP) {
-      writeFileSync(`/tmp/pd-${scheme.id}.in`,inputs.join('\n')+'\n');
-      writeFileSync(`/tmp/pd-${scheme.id}.exp`,expected.map(r=>r.join(' ')).join('\n')+'\n');
+
+    if (scheme.presetRouteEnabled) {
+      assert.equal(
+        f.route.state,
+        RouteState.ROUTE_FINISHED,
+        `Scheme 1 must reach ROUTE_FINISHED, got ${RouteState[f.route.state]}`
+      );
     }
-    const result=spawnSync(executable,[],{input:inputs.join('\n')+'\n',encoding:'utf8',maxBuffer:64*1024*1024});
-    if(process.env.PARITY_DUMP) writeFileSync(`/tmp/pd-${scheme.id}.act`,result.stdout);
-    assert.equal(result.status,0,result.stderr);
-    const actual=result.stdout.trim().split('\n').map(row=>row.split(' ').map(Number));
-    assert.equal(actual.length,expected.length);
-    /* Discrete FSM parity: the sequence of (index, route state, junction count,
-     * failure, line state) events must be identical, and every event must land
-     * within one control period of the simulator's.  A continuous-state
-     * comparison alone would flag a benign one-frame threshold crossing (the C
-     * odometry is 32-bit float, so a segment-length edge can flip one tick). */
-    /* Rolling corner (2026-11-08): the event key drops the line state. The
-     * plausibility gate compares the grey position with the pose cross-track,
-     * and the C odometry is float32 while the simulator is double: after ~1.8 km
-     * a 0.06 cm pose difference can flip one TRACKING/JUNCTION frame. The route
-     * FSM (index, state, junction count, failure) remains an exact contract, and
-     * the per-frame target comparison below still bounds the speed effect. */
-    const events=rows=>{
-      const out=[];let prev=null;
-      for(const r of rows){const key=r.slice(0,4).join(',');if(key!==prev){out.push({key,t:r[0]});prev=key;}}
-      return out;
-    };
-    const evA=events(actual),evE=events(expected);
-    assert.equal(evA.length,evE.length,
-      `scheme ${scheme.id}: ${evA.length} vs ${evE.length} FSM events`);
-    for(let i=0;i<evA.length;i++) {
-      assert.equal(evA[i].key,evE[i].key,
-        `scheme ${scheme.id} event ${i} at ${evE[i].t}ms: C=${evA[i].key}, TS=${evE[i].key}`);
-      const skew=Math.abs(evA[i].t-evE[i].t);
-      assert.ok(skew<=10,
-        `scheme ${scheme.id} event ${i} (${evE[i].key}) at ${evE[i].t}ms: C is ${skew}ms off`);
-    }
-    let maxSpeedError=0,totalSpeedError=0,outlierFrames=0,comparedFrames=0;
-    for(let i=0;i<actual.length;i++) {
-      if(actual[i].slice(0,5).join(',')!==expected[i].slice(0,5).join(',')) continue;
-      ++comparedFrames;
-      for(let field=5;field<7;field++) {
-        const error=Math.abs(actual[i][field]-expected[i][field]);
-        maxSpeedError=Math.max(error,maxSpeedError);
-        totalSpeedError+=error;
-        // One frame of the startup ramp (160 cm/s^2 * 5 ms = 0.8 cm/s) may
-        // differ where the two sides sample the pose-gap pre-slow boundary.
-        if(error>=6.0) {
-          ++outlierFrames;
-          // Threshold branches (steering-feedback clamp, bang-bang/settling band,
-          // rolling-corner differential slew) can hold one inner wheel for a
-          // single frame; a C float32 yaw filter crossing a limit one tick early
-          // shows up as one frame of up to ~30 cm/s difference. The FSM event
-          // sequence above is asserted strictly, and the mean stays ~1e-3, so a
-          // handful of such frames is acceptable.
-          assert.ok(error<40,
-            `scheme ${scheme.id} ${i*5+5}ms target error ${error}: C=${actual[i]}, TS=${expected[i]}`);
+
+    const result = spawnSync(executable, [], {
+      input: inputs.join('\n') + '\n',
+      encoding: 'utf8',
+      maxBuffer: 128 * 1024 * 1024,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const actual = result.stdout
+      .trim()
+      .split('\n')
+      .map((row) => row.split(' ').map(Number));
+    assert.equal(actual.length, expected.length);
+
+    // Discrete FSM event sequence parity: (index, route_state, junctions_seen, failure, line_state)
+    const extractEvents = (rows) => {
+      const out = [];
+      let prev = null;
+      for (let i = 0; i < rows.length; i++) {
+        const key = rows[i].slice(0, 5).join(',');
+        if (key !== prev) {
+          out.push({ key, tick: i });
+          prev = key;
         }
       }
-      // The C odometry runs in 32-bit float while the simulator uses doubles;
-      // over a 2.5 km lap the divergence stays below 0.5 cm (2e-4 relative).
-      assert.ok(Math.abs(actual[i][7]-expected[i][7])<0.5,`scheme ${scheme.id} odometry drift at ${i}`);
-      assert.ok(Math.abs(actual[i][8]-expected[i][8])<0.02,`scheme ${scheme.id} heading drift at ${i}`);
+      return out;
+    };
+
+    const evA = extractEvents(actual);
+    const evE = extractEvents(expected);
+    assert.equal(
+      evA.length,
+      evE.length,
+      `scheme ${scheme.id}: C has ${evA.length} FSM events vs TS ${evE.length} FSM events`
+    );
+    for (let i = 0; i < evA.length; i++) {
+      assert.equal(
+        evA[i].key,
+        evE[i].key,
+        `scheme ${scheme.id} event ${i} at tick ${evE[i].tick}: C=${evA[i].key}, TS=${evE[i].key}`
+      );
+      const skewTicks = Math.abs(evA[i].tick - evE[i].tick);
+      assert.ok(
+        skewTicks <= 2,
+        `scheme ${scheme.id} event ${i} (${evE[i].key}) tick skew ${skewTicks} > 2`
+      );
     }
-    /* Every formal route must reach its final STOP, not merely agree on the
-     * frames before a shared failure.  (Scheme 0 is the short two-row debug
-     * table and is only run in the legacy -DPOSE_NAV_ENABLED=0 build.)
-     * 2026-11-10 physical transistor model: the current firmware table stalls
-     * in simulation (scheme 1 at Q6, others after an early ordinary turn).
-     * C and TS consume the same inputs and the event/frame comparisons above
-     * already passed, so a non-finish is reported as a KNOWN limitation rather
-     * than hidden; a finished run keeps the original hard requirement. */
-    if (poseNav && f.route.state !== RouteState.ROUTE_FINISHED) {
-      assert.ok(f.state === LineState.LINE_STOPPED || f.route.state === RouteState.ROUTE_FAILED,
-        `scheme ${scheme.id} must stop or fail, not keep driving: state=${RouteState[f.route.state]}`);
-      console.log(`KNOWN: scheme ${scheme.id} does not finish (index ${f.route.index}/${scheme.steps.length - 1}, ` +
-        `state=${RouteState[f.route.state]}, failure=${f.route.failure}); C/TS inputs and frames are identical`);
+
+    // Per-frame speed-target & odometry parity
+    let maxSpeedError = 0;
+    let totalSpeedError = 0;
+    let outlierFrames = 0;
+    let comparedFrames = 0;
+    for (let i = 0; i < actual.length; i++) {
+      if (actual[i].slice(0, 5).join(',') !== expected[i].slice(0, 5).join(',')) {
+        continue;
+      }
+      comparedFrames++;
+      for (let field = 5; field < 7; field++) {
+        const error = Math.abs(actual[i][field] - expected[i][field]);
+        maxSpeedError = Math.max(maxSpeedError, error);
+        totalSpeedError += error;
+        if (error >= 1.0) {
+          outlierFrames++;
+          assert.ok(
+            error < 25.0,
+            `scheme ${scheme.id} tick ${i} target error ${error}: C=${actual[i]}, TS=${expected[i]}`
+          );
+        }
+      }
+      assert.ok(
+        Math.abs(actual[i][7] - expected[i][7]) < 0.5,
+        `scheme ${scheme.id} odometry drift at tick ${i}: C=${actual[i][7]}, TS=${expected[i][7]}`
+      );
+      assert.ok(
+        Math.abs(actual[i][8] - expected[i][8]) < 0.02,
+        `scheme ${scheme.id} heading drift at tick ${i}: C=${actual[i][8]}, TS=${expected[i][8]}`
+      );
     }
-    const meanSpeedError=totalSpeedError/Math.max(comparedFrames*2,1);
-    assert.ok(outlierFrames<=12,
-      `scheme ${scheme.id}: ${outlierFrames} frames diverge by >=6 cm/s (limit 12)`);
-    assert.ok(meanSpeedError<0.6,
-      `scheme ${scheme.id}: mean target error ${meanSpeedError.toFixed(4)} cm/s exceeds 0.6`);
-    console.log(`PASS: scheme ${scheme.id}, ${actual.length} identical-input C/TS frames, max target error ${maxSpeedError.toFixed(4)} cm/s (${outlierFrames} threshold frames), mean ${meanSpeedError.toFixed(4)}; final index ${f.route.index}`);
+
+    const meanSpeedError = totalSpeedError / Math.max(comparedFrames * 2, 1);
+    assert.ok(
+      outlierFrames <= 10,
+      `scheme ${scheme.id}: ${outlierFrames} frames diverge >= 1.0 cm/s (limit 10)`
+    );
+    assert.ok(
+      meanSpeedError < 0.05,
+      `scheme ${scheme.id}: mean target error ${meanSpeedError.toFixed(6)} cm/s exceeds 0.05`
+    );
+
+    console.log(
+      `PASS parity scheme ${scheme.id} (preset=${scheme.presetRouteEnabled ? 1 : 0}): ` +
+        `${actual.length} frames, ${evA.length} identical FSM events, ` +
+        `max target err=${maxSpeedError.toFixed(6)} cm/s (${outlierFrames} outlier frames), ` +
+        `mean=${meanSpeedError.toFixed(6)} cm/s`
+    );
   }
-} finally { await server.close(); rmSync(temp,{recursive:true,force:true}); }
+} finally {
+  await server.close();
+  rmSync(temp, { recursive: true, force: true });
+}

@@ -7,6 +7,7 @@ import {
   SPEED_INTEGRAL_LIMIT,
   PID_DERIVATIVE_TAU_S,
   SPEED_FEEDFORWARD,
+  SPEED_STEER_PRIORITY_ENABLED,
   MOTOR_PWM_LIMIT,
   WHEEL_TARGET_MAX_CM_S,
   SPEED_STALL_TARGET_CM_S,
@@ -21,6 +22,10 @@ import {
   BRAKING_REVERSE_MIN_SPEED_CM_S,
   REVERSE_BRAKE_MARGIN_CM_S,
   REVERSE_BRAKE_MAX_PWM,
+  BRAKING_DECEL_INTEGRAL_CLEAR_CM_S,
+  BRAKING_DECEL_FADE_BAND_MIN_CM_S,
+  BRAKING_DECEL_FADE_BAND_RATIO,
+  BRAKING_DECEL_STEER_MIN_CM_S,
 } from './config';
 
 export enum SpeedFault {
@@ -32,6 +37,9 @@ export enum SpeedFault {
   SPEED_FAULT_PID = 5,
 }
 
+/**
+ * Exact 1:1 port of src/speed_control.c
+ */
 export class SpeedControlModel {
   public left: Pid;
   public right: Pid;
@@ -76,24 +84,27 @@ export class SpeedControlModel {
     pid: Pid,
     target: number,
     measured: number,
+    other_target: number,
     dt: number,
     which: 'left' | 'right',
-    reverse_brake: boolean
-  ): { fault: SpeedFault; pwm: number } {
+    reverse_brake: boolean,
+    decel_engaged: boolean
+  ): { fault: SpeedFault; pwm: number; overshoot: number } {
+    let overshoot = 0.0;
     if (
       !Number.isFinite(target) ||
       target < 0.0 ||
       target > WHEEL_TARGET_MAX_CM_S ||
       !Number.isFinite(measured)
     ) {
-      return { fault: SpeedFault.SPEED_FAULT_INPUT, pwm: 0.0 };
+      return { fault: SpeedFault.SPEED_FAULT_INPUT, pwm: 0.0, overshoot: 0.0 };
     }
 
     if (target === 0.0) {
       pid.reset();
       if (which === 'left') this.left_stall_s = 0;
       else this.right_stall_s = 0;
-      return { fault: SpeedFault.SPEED_FAULT_NONE, pwm: 0.0 };
+      return { fault: SpeedFault.SPEED_FAULT_NONE, pwm: 0.0, overshoot: 0.0 };
     }
 
     let stall = which === 'left' ? this.left_stall_s : this.right_stall_s;
@@ -105,7 +116,7 @@ export class SpeedControlModel {
     else this.right_stall_s = stall;
 
     if (stall >= SPEED_STALL_TIMEOUT_S) {
-      return { fault: SpeedFault.SPEED_FAULT_STALL, pwm: 0.0 };
+      return { fault: SpeedFault.SPEED_FAULT_STALL, pwm: 0.0, overshoot: 0.0 };
     }
 
     if (
@@ -114,9 +125,6 @@ export class SpeedControlModel {
       measured > BRAKING_REVERSE_MIN_SPEED_CM_S &&
       measured > target + REVERSE_BRAKE_MARGIN_CM_S
     ) {
-      /* Same speed PID error and anti-windup as forward drive, but bounded to
-       * negative PWM: this is torque against positive motion, never a reverse
-       * speed target. */
       const brake = pid.updateBounded(
         target - measured,
         dt,
@@ -127,7 +135,48 @@ export class SpeedControlModel {
       return {
         fault: brake.success ? SpeedFault.SPEED_FAULT_NONE : SpeedFault.SPEED_FAULT_PID,
         pwm: brake.output,
+        overshoot: 0.0,
       };
+    }
+
+    let ff = target * SPEED_FEEDFORWARD;
+    if (decel_engaged) {
+      const common_t = Math.min(target, other_target);
+      const diff_t = target - common_t;
+      const overspeed = measured - target;
+      if (overspeed > BRAKING_DECEL_INTEGRAL_CLEAR_CM_S && pid.integral > 0.0) {
+        pid.integral = 0.0;
+      }
+      const fade_band = Math.max(
+        BRAKING_DECEL_FADE_BAND_MIN_CM_S,
+        BRAKING_DECEL_FADE_BAND_RATIO * common_t
+      );
+      let scale: number;
+      if (overspeed <= 0.0) scale = 1.0;
+      else if (overspeed < fade_band) scale = 1.0 - overspeed / fade_band;
+      else scale = 0.0;
+
+      const common_ff = scale * common_t * SPEED_FEEDFORWARD;
+      const steer_ff =
+        (diff_t > BRAKING_DECEL_STEER_MIN_CM_S ? 1.0 : scale) *
+        diff_t *
+        SPEED_FEEDFORWARD;
+      ff = common_ff + steer_ff;
+
+      const res = pid.updateBounded(
+        target - measured,
+        dt,
+        0.0,
+        MOTOR_PWM_LIMIT,
+        ff
+      );
+      if (!res.success) {
+        return { fault: SpeedFault.SPEED_FAULT_PID, pwm: 0.0, overshoot: 0.0 };
+      }
+      if (overspeed > 0.0 && pid.integral < 0.0) pid.integral = 0.0;
+      let pwm = res.output;
+      if (common_ff === 0.0 && steer_ff === 0.0 && overspeed > 0.0) pwm = 0.0;
+      return { fault: SpeedFault.SPEED_FAULT_NONE, pwm, overshoot: 0.0 };
     }
 
     const res = pid.updateBounded(
@@ -135,13 +184,24 @@ export class SpeedControlModel {
       dt,
       0.0,
       MOTOR_PWM_LIMIT,
-      target * SPEED_FEEDFORWARD
+      ff
     );
+    if (!res.success) {
+      return { fault: SpeedFault.SPEED_FAULT_PID, pwm: 0.0, overshoot: 0.0 };
+    }
 
-    return {
-      fault: res.success ? SpeedFault.SPEED_FAULT_NONE : SpeedFault.SPEED_FAULT_PID,
-      pwm: res.output,
-    };
+    let pwm = res.output;
+    if (SPEED_STEER_PRIORITY_ENABLED) {
+      if (pwm >= MOTOR_PWM_LIMIT - 0.01 && target > other_target) {
+        const raw =
+          ff + pid.config.kp * (target - measured) + pid.config.ki * pid.integral;
+        if (raw > MOTOR_PWM_LIMIT) {
+          overshoot = Math.min(MOTOR_PWM_LIMIT, raw - MOTOR_PWM_LIMIT);
+        }
+      }
+    }
+
+    return { fault: SpeedFault.SPEED_FAULT_NONE, pwm, overshoot };
   }
 
   private reverseConfirmed(
@@ -179,13 +239,14 @@ export class SpeedControlModel {
     }
   }
 
-  public update(
+  public updateDecel(
     lt: number,
     rt: number,
     lm: number,
     rm: number,
     dt: number,
-    reverse_brake = false
+    reverse_brake: boolean,
+    decel_engaged: boolean
   ): { success: boolean; command: MotorCommand } {
     const emptyCommand: MotorCommand = {
       left_pwm: 0,
@@ -231,16 +292,38 @@ export class SpeedControlModel {
 
     let l = 0;
     let r = 0;
+    let l_over = 0;
+    let r_over = 0;
     if (fault === SpeedFault.SPEED_FAULT_NONE) {
-      const res = this.wheel(this.left, lt, lm, dt, 'left', reverse_brake);
+      const res = this.wheel(
+        this.left,
+        lt,
+        lm,
+        rt,
+        dt,
+        'left',
+        reverse_brake,
+        decel_engaged
+      );
       fault = res.fault;
       l = res.pwm;
+      l_over = res.overshoot;
       failed_wheel = 1;
     }
     if (fault === SpeedFault.SPEED_FAULT_NONE) {
-      const res = this.wheel(this.right, rt, rm, dt, 'right', reverse_brake);
+      const res = this.wheel(
+        this.right,
+        rt,
+        rm,
+        lt,
+        dt,
+        'right',
+        reverse_brake,
+        decel_engaged
+      );
       fault = res.fault;
       r = res.pwm;
+      r_over = res.overshoot;
       failed_wheel = 2;
     }
 
@@ -249,6 +332,11 @@ export class SpeedControlModel {
       this.fault = fault;
       this.fault_wheel = failed_wheel;
       return { success: false, command: emptyCommand };
+    }
+
+    if (SPEED_STEER_PRIORITY_ENABLED) {
+      if (l_over > 0.0 && r > 0.0) r = Math.max(0.0, r - l_over);
+      if (r_over > 0.0 && l > 0.0) l = Math.max(0.0, l - r_over);
     }
 
     const command: MotorCommand = {
@@ -260,5 +348,27 @@ export class SpeedControlModel {
     };
 
     return { success: true, command };
+  }
+
+  public updateBraking(
+    lt: number,
+    rt: number,
+    lm: number,
+    rm: number,
+    dt: number,
+    reverse_brake: boolean
+  ): { success: boolean; command: MotorCommand } {
+    return this.updateDecel(lt, rt, lm, rm, dt, reverse_brake, false);
+  }
+
+  public update(
+    lt: number,
+    rt: number,
+    lm: number,
+    rm: number,
+    dt: number,
+    reverse_brake = false
+  ): { success: boolean; command: MotorCommand } {
+    return this.updateBraking(lt, rt, lm, rm, dt, reverse_brake);
   }
 }

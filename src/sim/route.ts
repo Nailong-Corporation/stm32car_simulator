@@ -1,248 +1,121 @@
 import {
   Action,
-  RouteState,
-  RouteFailure,
+  CornerArcDisabledReason,
+  GrayKind,
+  HexagonState,
   JunctionEvidence,
   JunctionReject,
-  HexagonState,
   RouteBarHoldState,
+  RouteFailure,
+  RouteState,
+  type GrayObservation,
   type HexagonNavigation,
   type RouteStep,
-  type GrayObservation,
-  GrayKind,
 } from './types';
 import {
-  CONTROL_MAX_INTERVAL_MS,
-  LINE_CONFIRM_SAMPLES,
-  GRAY_FORWARD_OFFSET_CM,
-  TURN_PIVOT_APPROACH_CM,
-  ROUTE_GATE_LOOKAHEAD_CM,
-  SENSOR_MAX_REGION_WIDTH,
-  JUNCTION_CONFIRM_SAMPLES,
-  JUNCTION_CONFIRM_DISTANCE_CM,
-  JUNCTION_EARLY_CONFIRM_SAMPLES,
-  JUNCTION_EARLY_CONFIRM_CM,
-  JUNCTION_EDGE_CONFIRM_SAMPLES,
-  JUNCTION_EDGE_CONFIRM_CM,
-  JUNCTION_EDGE_MAX_WIDTH,
-  JUNCTION_SMOOTH_POSITION_STEP,
-  JUNCTION_CONFIRM_TIMEOUT_MS,
-  JUNCTION_CENTER_MEMORY_MS,
-  JUNCTION_CENTER_MEMORY_CM,
-  JUNCTION_ACTION_TIMEOUT_MS,
-  JUNCTION_STRAIGHT_TIMEOUT_MS,
-  JUNCTION_CLEAR_TIMEOUT_MS,
-  JUNCTION_TURN_MIN_RAD,
-  JUNCTION_EXIT_CONFIRM_MS,
-  JUNCTION_EXIT_CONFIRM_CM,
-  JUNCTION_EXIT_ANGLE_MARGIN_RATIO,
-  JUNCTION_TURN_MAX_RAD,
-  JUNCTION_WRONG_WAY_RAD,
-  JUNCTION_CENTER_LIMIT,
-  JUNCTION_SHORT_LINK_EXIT_POSITION_LIMIT,
-  JUNCTION_EXIT_SEARCH_SPEED_CM_S,
-  JUNCTION_EXIT_SEARCH_MAX_CM,
-  JUNCTION_EXIT_SEARCH_TIMEOUT_MS,
-  JUNCTION_EXIT_SEARCH_EDGE_STABLE_MS,
-  JUNCTION_EXIT_SEARCH_EDGE_STABLE_CM,
-  JUNCTION_CAPTURE_MIN_RAD,
-  JUNCTION_YAW_FILTER_TAU_S,
-  JUNCTION_CLEAR_MAX_CM,
-  JUNCTION_TURN_TARGET_RAD,
-  JUNCTION_SETTLE_SPEED_CM_S,
-  COMPONENT_RECOVERY_MAX_CM,
-  COMPONENT_RECOVERY_TIMEOUT_MS,
   BRAKING_CALIBRATION_CONFIRMED,
   BRAKING_SAFE_DECEL_CM_S2,
-  JUNCTION_ENTRY_BRAKE_TIMEOUT_MS,
-  JUNCTION_ENTRY_BRAKE_MAX_CM,
-  JUNCTION_EXIT_ALIGNMENT_RAD,
-  JUNCTION_EXIT_REWIND_RAD,
-  JUNCTION_APPROACH_TIMEOUT_MS,
-  JUNCTION_COUNT_CLEAR_MS,
-  JUNCTION_COUNT_CLEAR_CM,
-  JUNCTION_STRAIGHT_EXIT_MAX_WIDTH,
-  JUNCTION_ADJACENT_EXIT_MS,
-  JUNCTION_ADJACENT_EXIT_CM,
-  HEXAGON_MAX_ANGLE_DEG,
-  HEXAGON_SPEED_CM_S,
-  HEXAGON_LEG_SPEED_CM_S,
-  HEXAGON_PIVOT_LEAD_CM,
-  HEXAGON_ENTRY_MIN_RAD,
-  HEXAGON_ENTRY_TIMEOUT_MS,
-  HEXAGON_ENTRY_MAX_CM,
-  HEXAGON_ACTION_TIMEOUT_MS,
+  CONTROL_MAX_INTERVAL_MS,
+  CORNER_ARC_CONFIRM_LAG_CM,
+  CORNER_ARC_DIFF_SLEW_CM_S2,
+  CORNER_ARC_ENTER_TOL_CM,
+  CORNER_ARC_ENTRY_LEAD_S,
+  CORNER_ARC_EXIT_TOL_CM,
+  CORNER_ARC_EXIT_TOL_RAD,
+  CORNER_ARC_MIN_LEG_MARGIN_CM,
+  CORNER_ARC_MIN_PROGRESS_RATIO,
+  CORNER_ARC_RADIAL_KP,
+  CORNER_ARC_RADIAL_MAX_RAD,
+  CORNER_ARC_RADIUS_CM,
+  CORNER_ARC_SETTLE_ACCEL_RAD_S2,
+  CORNER_ARC_SETTLE_RAD,
+  CORNER_ARC_SPEED_CM_S,
+  FORK_PASS_MAX_CM,
+  FORK_PASS_MIN_CM,
+  GRAY_FORWARD_OFFSET_CM,
   HEXAGON_ACTION_MAX_CM,
-  HEXAGON_EXIT_TIMEOUT_MS,
-  HEXAGON_EXIT_MAX_CM,
+  HEXAGON_ACTION_TIMEOUT_MS,
+  HEXAGON_ARC_APPROACH_CM,
+  HEXAGON_ARC_EXIT_TOL_RAD,
+  HEXAGON_ARC_MIN_PROGRESS_RATIO,
+  HEXAGON_ARC_RADIAL_KP,
+  HEXAGON_ARC_RADIAL_MAX_RAD,
+  HEXAGON_ARC_RADIUS_CM,
+  HEXAGON_MAX_ANGLE_DEG,
   HEXAGON_OVERANGLE_RAD,
-  HEXAGON_EXIT_CONFIRM_MS,
-  HEXAGON_EXIT_CONFIRM_CM,
-  HEXAGON_ENTRY_LOST_MS,
-  HEXAGON_ENTRY_LOST_CM,
+  JUNCTION_ACTION_TIMEOUT_MS,
+  JUNCTION_ADJACENT_EXIT_CM,
+  JUNCTION_ADJACENT_EXIT_MS,
+  JUNCTION_APPROACH_TIMEOUT_MS,
+  JUNCTION_CENTER_LIMIT,
+  JUNCTION_CENTER_MEMORY_CM,
+  JUNCTION_CENTER_MEMORY_MS,
+  JUNCTION_CLEAR_MAX_CM,
+  JUNCTION_CLEAR_TIMEOUT_MS,
+  JUNCTION_CONFIRM_DISTANCE_CM,
+  JUNCTION_CONFIRM_SAMPLES,
+  JUNCTION_CONFIRM_TIMEOUT_MS,
+  JUNCTION_COUNT_CLEAR_CM,
+  JUNCTION_COUNT_CLEAR_MS,
+  JUNCTION_EARLY_CONFIRM_CM,
+  JUNCTION_EARLY_CONFIRM_SAMPLES,
+  JUNCTION_EDGE_CONFIRM_CM,
+  JUNCTION_EDGE_CONFIRM_SAMPLES,
+  JUNCTION_EDGE_MAX_WIDTH,
+  JUNCTION_ENTRY_BRAKE_MAX_CM,
+  JUNCTION_ENTRY_BRAKE_TIMEOUT_MS,
+  JUNCTION_SMOOTH_POSITION_STEP,
+  JUNCTION_STRAIGHT_EXIT_MAX_WIDTH,
+  JUNCTION_STRAIGHT_TIMEOUT_MS,
+  JUNCTION_TURN_MAX_RAD,
+  JUNCTION_TURN_TARGET_RAD,
+  JUNCTION_WRONG_WAY_RAD,
+  JUNCTION_YAW_FILTER_TAU_S,
+  LINE_CONFIRM_SAMPLES,
+  NAVIGATION_RECOVERY_CM,
+  NAVIGATION_RECOVERY_MS,
+  ODOMETRY_HEADING_SCALE,
+  POST_TURN_ALIGNED_HEADING_RAD,
+  POST_TURN_CENTER_LIMIT,
+  ROUTE_CLEAR_POSE_CM,
+  ROUTE_GATE_LOOKAHEAD_CM,
+  ROUTE_MAX_STEPS,
+  ROUTE_REPEAT_COUNT,
+  ROUTE_START_HEADING_RAD,
   ROUTE_START_X_CM,
   ROUTE_START_Y_CM,
-  ROUTE_START_HEADING_RAD,
-  ROUTE_REPEAT_COUNT,
   ROUTE_WAYPOINT_MARGIN_CM,
-  ROUTE_MAX_STEPS,
-  ROUTE_WAYPOINT_EXIT_CM,
-  ROUTE_WAYPOINT_EXIT_ANGLE_RAD,
-  HEXAGON_ENTRY_APPROACH_MAX_CM,
-  HEXAGON_LEG_CROSS_MAX_CM,
-  ROUTE_CLEAR_POSE_CM,
-  HEXAGON_CENTER_X_CM,
-  HEXAGON_CENTER_Y_CM,
-  HEXAGON_SIDE_CM,
-  HEXAGON_TURN_RAD,
-  HEXAGON_ENTRY_TURN_RAD,
-  HEXAGON_TURN_TOL_RAD,
-  ROUTE_SHORT_SPEED_CM_S,
-  ROUTE_LONG_SEGMENT_CM,
-  NAVIGATION_RECOVERY_MS,
-  NAVIGATION_RECOVERY_CM,
+  SENSOR_MAX_REGION_WIDTH,
+  TURN_PIVOT_APPROACH_CM,
+  VEHICLE_MAX_SPEED_CM_S,
   WHEEL_TARGET_MAX_CM_S,
-  CORNER_RADIUS_CM,
-  CORNER_ARC_RADIUS_CM,
-  CORNER_ARC_SPEED_CM_S,
-  CORNER_ARC_ENTER_TOL_CM,
-  CORNER_ARC_MIN_LEG_MARGIN_CM,
-  CORNER_ARC_EXIT_ANGLE_RAD,
-  CORNER_ARC_EXIT_TOL_CM,
-  CORNER_ARC_EXIT_ALONG_TOL_CM,
-  CORNER_ARC_EXIT_PROGRESS_RAD,
-  CORNER_ARC_EXIT_LEAD_S,
-  CORNER_ARC_DIFF_SLEW_CM_S2,
   WHEEL_TRACK_CM,
-  INTERFERENCE_TIMEOUT_MS,
-  INTERFERENCE_MAX_DISTANCE_CM,
 } from './config';
 
-const SHORT_LINK_MIN_CM = 20;
-const SHORT_LINK_MAX_CM = 40;
-const SHORT_LINK_MAX_LATERAL_CM = 14;
-const SHORT_LINK_MAX_HEADING_RAD = 0.30;
-const SHORT_LINK_TIMEOUT_MS = 6000;
-function shortLinkLength(s: RouteStep): number { return s.short_link_cm ?? 0; }
-function ordinaryRightAngle(s: RouteStep): boolean {
-  return !s.corner_arc_enabled && (s.action === Action.LEFT || s.action === Action.RIGHT ||
-    (s.action === Action.CUSTOM_TURN && Math.abs(Math.abs(s.angle_deg) - 90) < 0.001));
-}
-/* Rolling-corner eligibility: an ordinary 90 degree corner whose own leg and
- * whose outgoing leg both carry explicit geometry (short links keep their
- * dedicated tracking, so a row feeding or leaving one stays on the pivot). */
-export function cornerArcRow(s: RouteStep | undefined, next?: RouteStep): boolean {
-  if (!s || !s.corner_arc_enabled) return false;
-  if (shortLinkLength(s) > 0) return false;
-  if (next && shortLinkLength(next) > 0) return false;
-  // The exit tangent point sits R past the corner, and the 24 cm look-ahead bar
-  // of the NEXT row starts watching ~21 cm early, so a leg shorter than ~2R
-  // makes the next corner's trigger fire while this arc is still turning.
-  if (next &&
-    next.segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM <
-      2 * CORNER_ARC_RADIUS_CM + CORNER_ARC_MIN_LEG_MARGIN_CM) {
-    return false;
+const DEG_TO_RAD = 0.0174532925;
+const UINT16_MAX = 0xffff;
+const UINT32_MAX = 0xffffffff;
+
+function fastWrapRad(a: number): number {
+  if (!Number.isFinite(a)) return 0.0;
+  const pi = 3.1415926536;
+  const twoPi = 6.2831853072;
+  let res = a;
+  if (res > pi || res < -pi) {
+    const k = Math.trunc(res * 0.1591549431 + (res >= 0.0 ? 0.5 : -0.5));
+    res -= k * twoPi;
+    if (res > pi) res -= twoPi;
+    else if (res < -pi) res += twoPi;
   }
-  if (s.action === Action.LEFT || s.action === Action.RIGHT) return true;
-  return s.action === Action.CUSTOM_TURN && Math.abs(Math.abs(s.angle_deg) - 90) < 0.001;
-}
-function wrapRad(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
+  return res;
 }
 
-export function routeIsNarrowLine(o: GrayObservation): boolean {
-  return (
-    o.kind === GrayKind.GRAY_VALID &&
-    o.region_count === 1 &&
-    o.white_count > 0 &&
-    o.white_count <= SENSOR_MAX_REGION_WIDTH
-  );
+function clampSym(v: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, v));
 }
 
-export function routeIsClearLine(planner: RoutePlannerModel, o: GrayObservation): boolean {
-  if (!routeIsNarrowLine(o)) return false;
-  return (
-    planner.currentAction() !== Action.STRAIGHT ||
-    (Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
-      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH)
-  );
-}
-
-function separatedCenterBranch(o: GrayObservation): boolean {
-  return (
-    o.region_count === 2 &&
-    o.white_count >= 3 &&
-    (o.line_mask & 0x18) !== 0 &&
-    (o.line_mask & 0xc3) !== 0
-  );
-}
-
-function branchSides(o: GrayObservation): number {
-  const left = o.line_mask & 0x07;
-  const right = (o.line_mask >> 5) & 0x07;
-  return (
-    (left && (left & (left - 1)) ? 1 : 0) |
-    (right && (right & (right - 1)) ? 2 : 0)
-  );
-}
-
-function separatedSides(o: GrayObservation): number {
-  if (!separatedCenterBranch(o)) return 0;
-  let center = o.line_mask & 0x18;
-  for (let i = 0; i < 7; ++i) {
-    center |= o.line_mask & (((center << 1) | (center >> 1)) & 0xff);
-  }
-  if (!(center & (center - 1))) return 0;
-  const outer = o.line_mask & (~center & 0xff);
-  return ((outer & 0x03) ? 1 : 0) | ((outer & 0xc0) ? 2 : 0);
-}
-
-export function routeGrayShowsBranch(o: GrayObservation): boolean {
-  /* 2026-11-10 固件 59a7268：巡线层的“这一帧是不是合并进来的支路”与路由计数共用
-   * 同一形状分型。单区域但带“中心两路 + 侧支”，或两区域/空心图形，都表示杆下
-   * 不只是本行那一条线；此时航向保持本行线段方向，不把单区域质心交给位置 PID。 */
-  const { kind, sides } = junctionShape(o);
-  return kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE && sides !== 0;
-}
-
-function junctionShape(o: GrayObservation): { kind: JunctionEvidence; sides: number } {
-  // Printed components are counted nodes, with the same temporal/motion proof
-  // and clearance lock as a branch. Crossing control remains independent.
-  const hollow = o.region_count === 2 && o.white_count >= 2 &&
-    (o.line_mask & 0x18) === 0 && (o.line_mask & 0x07) !== 0 && (o.line_mask & 0xe0) !== 0;
-  if ((o.region_count === 2 && o.white_count >= 3) || hollow) {
-    const sides = ((o.line_mask & 0x07) ? 1 : 0) | ((o.line_mask & 0xe0) ? 2 : 0);
-    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED, sides: sides || 3 };
-  }
-  const separated = separatedSides(o);
-  if (separated) {
-    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED, sides: separated };
-  }
-  // Printed symbols (2026-11-06 track) are not junctions: a multi-region
-  // pattern without the central two channels is a hollow resistor / V arm /
-  // plate gap. Only a center-bearing separated branch counts.
-  if (o.region_count !== 1) {
-    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
-  }
-  let sides = branchSides(o);
-  if (o.white_count >= 4 && (o.line_mask & 0x18) === 0x18 && !sides) sides = 3;
-  if (sides && (o.line_mask & 0x18) && o.white_count >= 3) {
-    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH, sides };
-  }
-  // 2026-11-06: a narrow line with only an outer group (no central pair) is a
-  // printed symbol V arm / resistor cap, not a branch; the old weak EDGE node
-  // is retired so symbols cannot authorize or miscount junctions.
-  return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
-}
-
-export class RoutePlannerModel {
-  public steps: RouteStep[] = [];
-  public count = 0;
-  public index = 0;
-  public state: RouteState = RouteState.ROUTE_FOLLOW;
-  public failure: RouteFailure = RouteFailure.ROUTE_FAILURE_NONE;
-
-  public hexagon: HexagonNavigation = {
+function emptyHexagon(): HexagonNavigation {
+  return {
     state: HexagonState.HEXAGON_OFF,
     phase_ms: 0,
     action_ms: 0,
@@ -263,21 +136,181 @@ export class RoutePlannerModel {
     exit_armed: false,
     target_heading: 0,
     turning: false,
-    turn_index: 0,
-    vertex_x_cm: 0,
     speed_cm_s: 0,
-    vertex_y_cm: 0,
-    leg_start_cm: 0,
-    leg_from_x_cm: 0,
-    leg_from_y_cm: 0,
-    cross_cm: 0,
+    center_x_cm: 0,
+    center_y_cm: 0,
+    radius_err_cm: 0,
+    arc_progress_rad: 0,
+    last_alpha_rad: 0,
   };
+}
 
-  public navigation_warning = RouteFailure.ROUTE_FAILURE_NONE;
+export function cornerArcCheck(
+  s: RouteStep | undefined,
+  next?: RouteStep
+): { ok: boolean; reason: CornerArcDisabledReason } {
+  let reason = CornerArcDisabledReason.CORNER_ARC_ENABLED_OK;
+  let ok = true;
+  if (!s || !s.corner_arc_enabled) {
+    reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_CONFIG;
+    ok = false;
+  } else if (!(CORNER_ARC_RADIUS_CM > WHEEL_TRACK_CM * 0.5)) {
+    reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_RADIUS;
+    ok = false;
+  } else {
+    let turn_rad = 0.0;
+    if (s.action === Action.LEFT || s.action === Action.RIGHT) {
+      turn_rad = JUNCTION_TURN_TARGET_RAD;
+    } else if (
+      s.action === Action.CUSTOM_TURN &&
+      Math.abs(s.angle_deg) >= 15.0 &&
+      Math.abs(s.angle_deg) <= 180.0
+    ) {
+      turn_rad = Math.abs(s.angle_deg) * DEG_TO_RAD;
+    } else {
+      reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_ACTION;
+      ok = false;
+    }
+    if (ok) {
+      const leg = 2.0 * CORNER_ARC_RADIUS_CM * Math.tan(0.5 * Math.min(turn_rad, 2.6));
+      if (
+        next &&
+        next.segment_length_cm > 0.0 &&
+        next.segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM <
+          leg + CORNER_ARC_MIN_LEG_MARGIN_CM
+      ) {
+        reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_NEXT_LEG;
+        ok = false;
+      }
+    }
+  }
+  return { ok, reason };
+}
+
+export function cornerArcRow(s: RouteStep | undefined, next?: RouteStep): boolean {
+  return cornerArcCheck(s, next).ok;
+}
+
+export function routeCornerArcSettleRad(
+  target_rad: number,
+  axle_speed_cm_s: number
+): number {
+  const target = Math.abs(target_rad);
+  if (target <= 0.0) return CORNER_ARC_SETTLE_RAD;
+  const yaw_scale = ODOMETRY_HEADING_SCALE > 0.1 ? ODOMETRY_HEADING_SCALE : 1.0;
+  const R = CORNER_ARC_RADIUS_CM > 0.1 ? CORNER_ARC_RADIUS_CM : 11.5;
+  const omega_nom = Math.max(0.0, axle_speed_cm_s) / R;
+  const dyn =
+    (omega_nom * omega_nom) / (2.0 * CORNER_ARC_SETTLE_ACCEL_RAD_S2 * yaw_scale);
+  return Math.min(0.65 * target, Math.max(CORNER_ARC_SETTLE_RAD, dyn));
+}
+
+export function routeIsNarrowLine(o: GrayObservation): boolean {
+  return (
+    o.kind === GrayKind.GRAY_VALID &&
+    o.region_count === 1 &&
+    o.white_count > 0 &&
+    o.white_count <= SENSOR_MAX_REGION_WIDTH
+  );
+}
+
+export function routeActionIsFork(action: Action): boolean {
+  return action === Action.FORK_LEFT || action === Action.FORK_RIGHT;
+}
+
+export function routeIsClearLine(
+  planner: RoutePlannerModel,
+  o: GrayObservation
+): boolean {
+  if (!routeIsNarrowLine(o)) return false;
+  const a = planner.currentAction();
+  if (routeActionIsFork(a)) {
+    return (
+      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+      !routeGrayShowsBranch(o)
+    );
+  }
+  return (
+    a !== Action.STRAIGHT ||
+    (Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
+      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH)
+  );
+}
+
+function branchSides(o: GrayObservation): number {
+  const left = o.line_mask & 0x07;
+  const right = (o.line_mask >> 5) & 0x07;
+  return (
+    (left && (left & (left - 1)) ? 1 : 0) |
+    (right && (right & (right - 1)) ? 2 : 0)
+  );
+}
+
+function junctionShape(o: GrayObservation): {
+  kind: JunctionEvidence;
+  sides: number;
+} {
+  if (
+    o.region_count === 2 &&
+    o.white_count >= 3 &&
+    (o.line_mask & 0x18) !== 0
+  ) {
+    let sides =
+      ((o.line_mask & 0x07) ? 1 : 0) | ((o.line_mask & 0xe0) ? 2 : 0);
+    if (!sides) sides = 3;
+    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED, sides };
+  }
+  if (o.region_count !== 1) {
+    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
+  }
+  let sides = branchSides(o);
+  if (o.white_count >= 4 && (o.line_mask & 0x18) === 0x18 && !sides) {
+    sides = 3;
+  }
+  if (sides && (o.line_mask & 0x18) !== 0 && o.white_count >= 3) {
+    return { kind: JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH, sides };
+  }
+  return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
+}
+
+export function routeGrayShowsBranch(o: GrayObservation): boolean {
+  const { kind, sides } = junctionShape(o);
+  return kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE && sides !== 0;
+}
+
+function postTurnSampleOk(
+  o: GrayObservation,
+  h: number,
+  ref_heading: number
+): boolean {
+  const heading_ok =
+    Math.abs(fastWrapRad(ref_heading - h)) <= POST_TURN_ALIGNED_HEADING_RAD;
+  const line_ok =
+    routeIsNarrowLine(o) &&
+    o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+    !routeGrayShowsBranch(o) &&
+    Math.abs(o.position) <= POST_TURN_CENTER_LIMIT;
+  return heading_ok && line_ok;
+}
+
+/**
+ * Exact 1:1 port of src/route.c (stm32-car-lite)
+ */
+export class RoutePlannerModel {
+  public steps: RouteStep[] = [];
+  public count = 0;
+  public index = 0;
+  public state: RouteState = RouteState.ROUTE_FOLLOW;
+  public failure: RouteFailure = RouteFailure.ROUTE_FAILURE_NONE;
+
+  public hexagon: HexagonNavigation = emptyHexagon();
+  public navigation_warning: RouteFailure = RouteFailure.ROUTE_FAILURE_NONE;
   public navigation_recoveries = 0;
+
   public next_segment_origin_cm = 0;
   public next_segment_ms = 0;
   public next_segment_origin_valid = false;
+
   public junctions_seen = 0;
   public passing_junction = false;
   public final_segment_active = false;
@@ -295,47 +328,30 @@ export class RoutePlannerModel {
   public clear_cm = 0;
   public approach_center_cm = 0;
   public action_start_heading = 0;
-  public turn_approaching = false;
-  public turn_rewind_active = false;
-  public turn_rewind_pending = false;
-  public turn_rewind_ms = 0;
   public turn_approach_origin_cm = 0;
-  /* Per-action pivot approach distance; a pose trigger whose bar already
-   * passed the corner shortens it so the pivot still starts ~track/2 before
-   * the corner instead of tens of cm late. */
   public turn_approach_cm = 0;
-  public pose_trigger_late_cm = 0;
-  /* 三极管正面横杠：首帧 0xFF 锁航向，按本行 turn_approach_cm 直走。 */
-  public bar_hold_state: RouteBarHoldState = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+
   public bar_hold_index = 0;
   public bar_hold_origin_cm = 0;
   public bar_hold_heading_rad = 0;
   public bar_hold_ms = 0;
+  public bar_hold_state: RouteBarHoldState =
+    RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
   public bar_hold_clear_count = 0;
   public bar_hold_complete = false;
-  /* Pose mode: after a pivot the car keeps exit speed until the outgoing line
-   * has been re-acquired, so a printed symbol next to the corner cannot be
-   * chased at cruise speed. */
-  public post_turn_slow = false;
-  public post_turn_samples = 0;
-  public short_link_tracking = false;
-  public short_link_active = false;
-  public short_link_heading = 0;
-  public short_link_forward_cm = 0;
-  public short_link_lateral_cm = 0;
-  public short_link_pivot_lead_cm = 0;
-  public short_link_last_cm = 0;
-  public short_link_last_heading = 0;
-  public short_link_ms = 0;
+  public turn_approaching = false;
+
   public segment_ms = 0;
   public phase_ms = 0;
   public approach_center_ms = 0;
   public exit_candidate_ms = 0;
   public exit_candidate_cm = 0;
   public exit_candidate_pending = false;
+
   public repeat_action: Action = Action.LEFT;
   public repeat_count = ROUTE_REPEAT_COUNT;
   public completed_laps = 0;
+
   public candidate_count = 0;
   public exit_count = 0;
   public approach_center_count = 0;
@@ -344,15 +360,21 @@ export class RoutePlannerModel {
   public stop_pending = false;
   public callback_dispatched = false;
   public corner_arc_complete = false;
-  /* Rolling corner state (pose mode): the arc geometry is rebuilt from the row's
-   * corner waypoint and the entry heading, so the axle tracks a circle that is
-   * tangent to both segments.  arc_active turns true once the axle reaches the
-   * entry tangent point; before that the car rolls straight at arc speed. */
+
   public arc_active = false;
-  /* Set when the rolling corner hands off and cleared when the next row's
-   * action begins: the exit speed is kept and the yaw residue is damped while
-   * the wheels unwind, instead of dropping to the pivot exit speed. */
   public arc_just_exited = false;
+  public arc_confirm_valid = false;
+  public arc_anchor_valid = false;
+  public arc_confirm_x_cm = 0;
+  public arc_confirm_y_cm = 0;
+  public arc_confirm_cm = 0;
+  public arc_confirm_heading_rad = 0;
+  public arc_base_heading_rad = 0;
+  public arc_corner_cm = 0;
+  public arc_start_cm = 0;
+  public arc_exit_speed_cm_s = 0;
+  public arc_anchor_x_cm = 0;
+  public arc_anchor_y_cm = 0;
   public arc_roll_cm = 0;
   public arc_progress_rad = 0;
   public arc_radius_err_cm = 0;
@@ -366,8 +388,17 @@ export class RoutePlannerModel {
   public arc_heading_err_rad = 0;
   public arc_yaw_rate_rad_s = 0;
   public arc_last_heading = 0;
+  public arc_settle_rad = CORNER_ARC_SETTLE_RAD;
   public arc_exit_lead_rad = 0;
+  public arc_entry_lead_rad = 0;
+  public arc_entry_x_cm = 0;
+  public arc_entry_y_cm = 0;
+  public arc_entry_override = false;
+  public arc_brake_fallback_pivot = false;
+  public arc_disabled_reason: CornerArcDisabledReason =
+    CornerArcDisabledReason.CORNER_ARC_ENABLED_OK;
   public last_arc_ms = 0;
+
   public turn_capturing = false;
   public lap_boundary = false;
   public capture_line_seen = false;
@@ -375,162 +406,264 @@ export class RoutePlannerModel {
   public capture_line_samples = 0;
   public capture_line_ms = 0;
   public capture_line_cm = 0;
-  public turn_exit_search = false;
   public line_exit_heading_rad = 0;
   public turn_ended_on_line = false;
-  public next_junction_samples = 0;
-  // Short legs: node evidence the 24 cm lookahead already crossed mid-turn.
-  public turn_branch_samples = 0;
-  public turn_branch_sides = 0;
-  public next_junction_ms = 0;
-  public next_junction_cm = 0;
   public candidate_separated = false;
   public line_confirmed_exit_used = false;
-  public candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
-  public last_confirmed_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
-  public candidate_reject = JunctionReject.JUNCTION_REJECT_NONE;
+  public candidate_kind: JunctionEvidence =
+    JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+  public last_confirmed_kind: JunctionEvidence =
+    JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+  public candidate_reject: JunctionReject = JunctionReject.JUNCTION_REJECT_NONE;
   public candidate_sides = 0;
-  public next_junction_sides = 0;
   public previous_line_mask = 0;
   public smooth_edge_sides = 0;
   public previous_line_valid = false;
   public previous_line_position = 0;
   public candidate_restarts = 0;
   public smooth_edge_rejections = 0;
-  public component_recovery_active = false;
-  public component_recovery_used = false;
-  public component_recovery_line_samples = 0;
-  public component_recovery_ms = 0;
-  public component_recovery_cm = 0;
-  public component_recovery_heading = 0;
 
-  /* Absolute corner waypoints (track frame, cm) recovered from the start pose
-   * and the cumulative (geometric length, angle) chain; the table stores the
-   * lengths already reduced by ROUTE_WAYPOINT_MARGIN_CM. */
-  public waypoint_x_cm: number[] = [];
-  public waypoint_y_cm: number[] = [];
-  /* True while the caller supplies the axle pose; the controller then uses the
-   * pose for turn pivots and corner hand-off. */
-  public pose_mode = false;
-  /* Bar-to-waypoint gap of the active row (cm); Infinity when pose is absent. */
-  public pose_gap_bar_cm = Infinity;
-  /* Controller-frame bearing from the axle to the active row's corner. */
-  public pose_bearing_rad = 0;
-  /* Signed lateral offset of the axle from the active row's segment line
-   * (positive = axle right of the travel direction).  Used to veto a grey
-   * reading that cannot belong to this segment (printed branch/symbol). */
-  public pose_cross_cm = 0;
-  /* Cross-track of the 24 cm look-ahead bar (what the grey sensor actually
-   * samples); differs from the axle value by the heading error times the
-   * look-ahead. */
-  public pose_cross_bar_cm = 0;
-  /* Controller-frame heading of the active row's segment (previous corner ->
-   * this corner), used for path-following between the grey line drops. */
-  public pose_seg_heading_rad = 0;
-  public pose_cross_valid = false;
-  /* Track-frame pose the route table is anchored on.  The official run starts
-   * at P (0,110) heading north; scenario tests may re-anchor it before start. */
   public start_x_cm = ROUTE_START_X_CM;
   public start_y_cm = ROUTE_START_Y_CM;
   public start_heading_rad = ROUTE_START_HEADING_RAD;
-  /* Pose navigation switch: production keeps it on; the legacy FSM regression
-   * suites switch it off to pin the grey-only contract. */
   public pose_enabled = true;
+  public pose_mode = false;
+  public pose_valid = false;
+  public pose_axle_x_cm = 0;
+  public pose_axle_y_cm = 0;
+  public post_turn_slow = false;
+  public post_turn_samples = 0;
 
   public stop_callback?: (step_index: number) => void;
 
-  public init(steps: RouteStep[], callback?: (step_index: number) => void): void {
-    this.steps = steps.map((s) => ({ ...s }));
-    this.count = steps.length;
-    this.repeat_count = ROUTE_REPEAT_COUNT;
+  public init(
+    steps: RouteStep[],
+    callback?: (step_index: number) => void,
+    repeatCount: number = ROUTE_REPEAT_COUNT
+  ): void {
+    this.steps = Array.isArray(steps)
+      ? steps.map((s) => ({
+          ...s,
+          turn_approach_cm: s.turn_approach_cm ?? 0,
+        }))
+      : [];
+    this.count = this.steps.length;
+    this.index = 0;
+    this.repeat_count = repeatCount;
+    this.start_x_cm = ROUTE_START_X_CM;
+    this.start_y_cm = ROUTE_START_Y_CM;
+    this.start_heading_rad = ROUTE_START_HEADING_RAD;
     this.repeat_action = Action.LEFT;
     this.stop_callback = callback;
-    /* Explicit upper bound: over ROUTE_MAX_STEPS must fail, not silently
-     * disable pose navigation (motion_config.h route_init). */
-    this.valid = steps !== null && steps.length > 0 && steps.length <= ROUTE_MAX_STEPS;
 
+    this.hexagon = emptyHexagon();
+    this.navigation_warning = RouteFailure.ROUTE_FAILURE_NONE;
+    this.navigation_recoveries = 0;
+    this.next_segment_origin_cm = 0;
+    this.next_segment_ms = 0;
+    this.next_segment_origin_valid = false;
+    this.junctions_seen = 0;
+    this.passing_junction = false;
+    this.final_segment_active = false;
+    this.search_pending = false;
+    this.final_segment_origin_cm = 0;
+    this.search_origin_cm = 0;
+    this.search_ms = 0;
+    this.last_sample_ms = 0;
+    this.measured_left_cm_s = 0;
+    this.measured_right_cm_s = 0;
+    this.origin_cm = 0;
+    this.entry_cm = 0;
+    this.entry_heading = 0;
+    this.clear_cm = 0;
+    this.approach_center_cm = 0;
+    this.action_start_heading = 0;
+    this.turn_approach_origin_cm = 0;
+    this.turn_approach_cm = 0;
+    this.bar_hold_index = 0;
+    this.bar_hold_origin_cm = 0;
+    this.bar_hold_heading_rad = 0;
+    this.bar_hold_ms = 0;
+    this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+    this.bar_hold_clear_count = 0;
+    this.bar_hold_complete = false;
+    this.turn_approaching = false;
+    this.segment_ms = 0;
+    this.phase_ms = 0;
+    this.approach_center_ms = 0;
+    this.exit_candidate_ms = 0;
+    this.exit_candidate_cm = 0;
+    this.exit_candidate_pending = false;
+    this.completed_laps = 0;
+    this.candidate_count = 0;
+    this.exit_count = 0;
+    this.approach_center_count = 0;
+    this.have_approach_center = false;
+    this.stop_pending = false;
+    this.callback_dispatched = false;
+    this.corner_arc_complete = false;
+    this.arc_active = false;
+    this.arc_just_exited = false;
+    this.arc_confirm_valid = false;
+    this.arc_anchor_valid = false;
+    this.arc_confirm_x_cm = 0;
+    this.arc_confirm_y_cm = 0;
+    this.arc_confirm_cm = 0;
+    this.arc_confirm_heading_rad = 0;
+    this.arc_base_heading_rad = 0;
+    this.arc_corner_cm = 0;
+    this.arc_start_cm = 0;
+    this.arc_exit_speed_cm_s = 0;
+    this.arc_anchor_x_cm = 0;
+    this.arc_anchor_y_cm = 0;
+    this.arc_roll_cm = 0;
+    this.arc_progress_rad = 0;
+    this.arc_radius_err_cm = 0;
+    this.arc_desired_heading_rad = 0;
+    this.arc_outer_cm_s = 0;
+    this.arc_diff_cm_s = 0;
+    this.arc_diff_slew_cm_s = 0;
+    this.arc_lateral_cm = 0;
+    this.arc_along_cm = 0;
+    this.arc_across_cm = 0;
+    this.arc_heading_err_rad = 0;
+    this.arc_yaw_rate_rad_s = 0;
+    this.arc_last_heading = 0;
+    this.arc_settle_rad = CORNER_ARC_SETTLE_RAD;
+    this.arc_exit_lead_rad = 0;
+    this.arc_entry_lead_rad = 0;
+    this.arc_entry_x_cm = 0;
+    this.arc_entry_y_cm = 0;
+    this.arc_entry_override = false;
+    this.arc_brake_fallback_pivot = false;
+    this.arc_disabled_reason = CornerArcDisabledReason.CORNER_ARC_ENABLED_OK;
+    this.last_arc_ms = 0;
+    this.turn_capturing = false;
+    this.lap_boundary = false;
+    this.capture_line_seen = false;
+    this.line_exit_confirmed = false;
+    this.capture_line_samples = 0;
+    this.capture_line_ms = 0;
+    this.capture_line_cm = 0;
+    this.line_exit_heading_rad = 0;
+    this.turn_ended_on_line = false;
+    this.candidate_separated = false;
+    this.line_confirmed_exit_used = false;
+    this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+    this.last_confirmed_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+    this.candidate_reject = JunctionReject.JUNCTION_REJECT_NONE;
+    this.candidate_sides = 0;
+    this.previous_line_mask = 0;
+    this.smooth_edge_sides = 0;
+    this.previous_line_valid = false;
+    this.previous_line_position = 0;
+    this.candidate_restarts = 0;
+    this.smooth_edge_rejections = 0;
+    this.pose_mode = false;
+    this.pose_valid = false;
+    this.pose_axle_x_cm = 0;
+    this.pose_axle_y_cm = 0;
+    this.post_turn_slow = false;
+    this.post_turn_samples = 0;
+
+    this.valid = this.count > 0 && this.count <= ROUTE_MAX_STEPS;
+    const max_cruise = Math.min(VEHICLE_MAX_SPEED_CM_S, WHEEL_TARGET_MAX_CM_S);
     for (let i = 0; this.valid && i < this.count; ++i) {
-      const s = steps[i];
-      const approach = s.turn_approach_cm ?? 0;
+      const s = this.steps[i];
       this.valid =
-        (s.junction_count > 0 || s.segment_length_cm > 0) &&
-        s.action <= Action.HEXAGON &&
+        (s.junction_count > 0 || s.segment_length_cm > 0.0) &&
+        s.action >= Action.LEFT &&
+        s.action <= Action.FORK_RIGHT &&
         s.cruise_speed > 0 &&
-        s.cruise_speed <= WHEEL_TARGET_MAX_CM_S &&
+        s.cruise_speed <= max_cruise &&
         Number.isFinite(s.turn_speed) &&
-        s.turn_speed > 0 &&
+        s.turn_speed > 0.0 &&
         s.turn_speed <= s.cruise_speed &&
-        Number.isFinite(approach) &&
-        approach >= 0 &&
+        Number.isFinite(s.turn_approach_cm) &&
+        s.turn_approach_cm >= 0.0 &&
         Number.isFinite(s.segment_length_cm) &&
-        s.segment_length_cm >= 0 &&
-        (s.segment_length_cm === 0 ||
-          (BRAKING_CALIBRATION_CONFIRMED &&
+        s.segment_length_cm >= 0.0 &&
+        (s.segment_length_cm === 0.0 ||
+          (Boolean(BRAKING_CALIBRATION_CONFIRMED) &&
             Number.isFinite(BRAKING_SAFE_DECEL_CM_S2) &&
-            BRAKING_SAFE_DECEL_CM_S2 > 0)) &&
+            BRAKING_SAFE_DECEL_CM_S2 > 0.0)) &&
         (s.action !== Action.CUSTOM_TURN ||
-          (Number.isFinite(s.angle_deg) && s.angle_deg !== 0 && Math.abs(s.angle_deg) <= 360)) &&
+          (Number.isFinite(s.angle_deg) &&
+            s.angle_deg !== 0.0 &&
+            Math.abs(s.angle_deg) <= 360.0)) &&
         (s.action !== Action.HEXAGON ||
           (Number.isFinite(s.angle_deg) &&
             Math.abs(s.angle_deg) >= 60.0 &&
             Math.abs(s.angle_deg) <= HEXAGON_MAX_ANGLE_DEG &&
             !s.corner_arc_enabled)) &&
+        (!routeActionIsFork(s.action) || !s.corner_arc_enabled) &&
         (s.action !== Action.STOP || i === this.count - 1) &&
         (!s.corner_arc_enabled ||
           (Number.isFinite(CORNER_ARC_RADIUS_CM) &&
-            CORNER_ARC_RADIUS_CM > WHEEL_TRACK_CM * 0.5)) &&
-        Number.isFinite(shortLinkLength(s)) && (shortLinkLength(s) === 0 ||
-          (i > 0 && shortLinkLength(s) >= SHORT_LINK_MIN_CM && shortLinkLength(s) <= SHORT_LINK_MAX_CM &&
-            ordinaryRightAngle(s) &&
-            (ordinaryRightAngle(steps[i - 1]) || steps[i - 1].corner_arc_enabled)));
+            CORNER_ARC_RADIUS_CM > WHEEL_TRACK_CM * 0.5));
     }
 
-    if (this.valid && steps[this.count - 1].action !== Action.STOP) this.valid = false;
+    if (
+      this.valid &&
+      (this.steps[this.count - 1].action !== Action.STOP ||
+        (this.count === 1 && this.repeat_count === 0))
+    ) {
+      this.valid = false;
+    }
+
     this.state = this.valid ? RouteState.ROUTE_FOLLOW : RouteState.ROUTE_FAILED;
-    this.failure = this.valid ? RouteFailure.ROUTE_FAILURE_NONE : RouteFailure.ROUTE_FAILURE_INVALID;
+    this.failure = this.valid
+      ? RouteFailure.ROUTE_FAILURE_NONE
+      : RouteFailure.ROUTE_FAILURE_INVALID;
+    if (this.valid) this.updateArcDisabledReason();
   }
 
   public start(d: number, now: number): void {
-    this.short_link_tracking = this.short_link_active = this.turn_approaching = false;
+    this.turn_approaching = false;
+    this.arc_confirm_valid = false;
+    this.arc_anchor_valid = false;
+    this.arc_brake_fallback_pivot = false;
+    this.arc_confirm_cm = 0.0;
+    this.arc_confirm_heading_rad = 0.0;
     this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
     this.bar_hold_clear_count = 0;
     this.post_turn_slow = false;
     this.post_turn_samples = 0;
     this.arc_just_exited = false;
-    /* Absolute corner waypoints: the anchored start pose plus the cumulative
-     * (geometry - 5 cm + 5 cm, angle) chain. Computed at START so a scenario
-     * test may re-anchor the start pose first. */
-    this.waypoint_x_cm = [];
-    this.waypoint_y_cm = [];
-    let wx = this.start_x_cm;
-    let wy = this.start_y_cm;
-    let wh = this.start_heading_rad;
-    for (let i = 0; i < this.count && i < ROUTE_MAX_STEPS; ++i) {
-      const len = this.steps[i].segment_length_cm > 0
-        ? this.steps[i].segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM
-        : 0;
-      wx += len * Math.cos(wh);
-      wy += len * Math.sin(wh);
-      this.waypoint_x_cm.push(wx);
-      this.waypoint_y_cm.push(wy);
-      wh += (this.steps[i].angle_deg * Math.PI) / 180.0;
-    }
+    this.arc_active = false;
+    this.arc_exit_speed_cm_s = 0.0;
     this.index = 0;
     this.completed_laps = 0;
     this.junctions_seen = 0;
-    this.origin_cm = this.final_segment_origin_cm = d;
+    this.origin_cm = d;
+    this.final_segment_origin_cm = d;
     this.segment_ms = now;
-    this.passing_junction = this.lap_boundary = false;
-    this.search_pending = this.stop_pending = this.callback_dispatched = false;
+    this.passing_junction = false;
+    this.lap_boundary = false;
+    this.search_pending = false;
+    this.stop_pending = false;
+    this.callback_dispatched = false;
     this.final_segment_active = this.valid;
     this.navigation_warning = RouteFailure.ROUTE_FAILURE_NONE;
     this.navigation_recoveries = 0;
     this.failure = RouteFailure.ROUTE_FAILURE_NONE;
     this.last_confirmed_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
-    this.candidate_restarts = this.smooth_edge_rejections = 0;
-    this.state = this.valid && Number.isFinite(d) ? RouteState.ROUTE_FOLLOW : RouteState.ROUTE_FAILED;
-    if (this.state === RouteState.ROUTE_FAILED) this.failure = RouteFailure.ROUTE_FAILURE_INVALID;
+    this.candidate_restarts = 0;
+    this.smooth_edge_rejections = 0;
+    const single_stop_loop =
+      this.count === 1 &&
+      this.steps.length > 0 &&
+      this.steps[0].action === Action.STOP &&
+      this.repeat_count === 0;
+    this.state =
+      this.valid && !single_stop_loop && Number.isFinite(d)
+        ? RouteState.ROUTE_FOLLOW
+        : RouteState.ROUTE_FAILED;
+    if (this.state === RouteState.ROUTE_FAILED) {
+      this.failure = RouteFailure.ROUTE_FAILURE_INVALID;
+    }
     this.resetEvidence(now);
+    this.updateArcDisabledReason();
   }
 
   public setSpeed(left: number, right: number): void {
@@ -543,91 +676,103 @@ export class RoutePlannerModel {
     this.state = RouteState.ROUTE_FAILED;
   }
 
-  public anotherLap(): boolean {
-    return this.repeat_count === 0 || this.completed_laps < this.repeat_count - 1;
-  }
-
-  public currentAction(): Action {
-    if (this.passing_junction) return Action.STRAIGHT;
-    const action = this.steps[this.index].action;
-    if (action === Action.CUSTOM_TURN || action === Action.HEXAGON) {
-      return this.steps[this.index].angle_deg < 0 ? Action.LEFT : Action.RIGHT;
+  private updateArcDisabledReason(): void {
+    if (this.index >= this.count) return;
+    if (this.arc_brake_fallback_pivot) {
+      this.arc_disabled_reason =
+        CornerArcDisabledReason.CORNER_ARC_DISABLED_BRAKE_OVERRUN;
+      return;
     }
-    return action === Action.STOP && (this.lap_boundary || this.anotherLap())
-      ? this.repeat_action
-      : action;
+    const next_idx = this.lap_boundary ? 0 : this.index + 1;
+    const next = next_idx < this.count ? this.steps[next_idx] : undefined;
+    this.arc_disabled_reason = cornerArcCheck(
+      this.steps[this.index],
+      next
+    ).reason;
   }
 
-  public usesCornerArc(): boolean {
+  public anotherLap(): boolean {
     return (
-      !this.passing_junction &&
-      cornerArcRow(this.steps[this.index], this.steps[this.index + 1]) &&
-      Math.abs(Math.abs(this.turnTargetRad()) - JUNCTION_TURN_TARGET_RAD) < 0.0001
+      this.repeat_count === 0 || this.completed_laps + 1 < this.repeat_count
     );
   }
 
-  public turnTargetRad(): number {
-    if (
-      this.steps[this.index].action === Action.CUSTOM_TURN ||
-      this.steps[this.index].action === Action.HEXAGON
-    ) {
-      return this.steps[this.index].angle_deg * (JUNCTION_TURN_TARGET_RAD / 90.0);
+  public currentAction(): Action {
+    if (this.index >= this.count) return Action.STOP;
+    if (this.passing_junction) return Action.STRAIGHT;
+    const s = this.steps[this.index];
+    if (s.action === Action.CUSTOM_TURN || s.action === Action.HEXAGON) {
+      return s.angle_deg < 0.0 ? Action.LEFT : Action.RIGHT;
     }
-    const action = this.currentAction();
-    return action === Action.LEFT
+    return s.action === Action.STOP && (this.lap_boundary || this.anotherLap())
+      ? this.repeat_action
+      : s.action;
+  }
+
+  public usesCornerArc(): boolean {
+    if (
+      this.index >= this.count ||
+      this.passing_junction ||
+      this.arc_brake_fallback_pivot
+    ) {
+      return false;
+    }
+    const next_idx = this.lap_boundary ? 0 : this.index + 1;
+    const next = next_idx < this.count ? this.steps[next_idx] : undefined;
+    return cornerArcCheck(this.steps[this.index], next).ok;
+  }
+
+  public turnTargetRad(): number {
+    if (this.index >= this.count) return 0.0;
+    if (this.passing_junction) return 0.0;
+    const s = this.steps[this.index];
+    if (s.action === Action.CUSTOM_TURN || s.action === Action.HEXAGON) {
+      return s.angle_deg * DEG_TO_RAD;
+    }
+    const a = this.currentAction();
+    return a === Action.LEFT
       ? -JUNCTION_TURN_TARGET_RAD
-      : action === Action.RIGHT
+      : a === Action.RIGHT
       ? JUNCTION_TURN_TARGET_RAD
       : 0.0;
   }
 
+  public turnExitHeadingRad(): number {
+    if (this.index >= this.count) return 0.0;
+    return this.entry_heading + this.turnTargetRad();
+  }
+
   public turnThresholdRad(threshold: number): number {
-    if (this.steps[this.index].action === Action.HEXAGON) {
-      return Math.abs(this.turnTargetRad()) + HEXAGON_OVERANGLE_RAD;
-    }
-    if (this.steps[this.index].action !== Action.CUSTOM_TURN) return threshold;
     const target = Math.abs(this.turnTargetRad());
-    if (threshold === JUNCTION_TURN_MIN_RAD) return target;
-    if (threshold > JUNCTION_TURN_TARGET_RAD) {
-      return target + threshold - JUNCTION_TURN_TARGET_RAD;
-    }
-    return Math.max(
-      target + threshold - JUNCTION_TURN_TARGET_RAD,
-      (target * threshold) / JUNCTION_TURN_TARGET_RAD
-    );
+    if (target <= 0.0) return threshold;
+    return threshold * (target / JUNCTION_TURN_TARGET_RAD);
   }
 
   public actionTimeoutMs(): number {
-    if (this.steps[this.index].action === Action.HEXAGON && !this.passing_junction) {
-      return HEXAGON_ACTION_TIMEOUT_MS;
+    const a = this.currentAction();
+    if (a === Action.STRAIGHT || routeActionIsFork(a)) {
+      return JUNCTION_STRAIGHT_TIMEOUT_MS;
     }
-    if (this.currentAction() === Action.STRAIGHT) return JUNCTION_STRAIGHT_TIMEOUT_MS;
-    const scale = Math.max(1.0, Math.abs(this.turnTargetRad()) / JUNCTION_TURN_TARGET_RAD);
-    return Math.ceil(JUNCTION_ACTION_TIMEOUT_MS * scale);
+    const target = Math.abs(this.turnTargetRad());
+    if (target <= JUNCTION_TURN_TARGET_RAD) return JUNCTION_ACTION_TIMEOUT_MS;
+    return Math.trunc(
+      JUNCTION_ACTION_TIMEOUT_MS * (target / JUNCTION_TURN_TARGET_RAD) + 0.5
+    );
+  }
+
+  public resume(
+    _phase: RouteState,
+    _d: number,
+    _h: number,
+    _now: number
+  ): boolean {
+    return false;
   }
 
   public entrySpeedLimit(): number {
-    return this.entrySpeedLimitAt(this.index, true);
-  }
-
-  private entrySpeedLimitAt(index: number, active_action: boolean): number {
-    const a = this.steps[index].action;
-    const turn =
-      a === Action.LEFT ||
-      a === Action.RIGHT ||
-      a === Action.CUSTOM_TURN ||
-      a === Action.HEXAGON ||
-      (a === Action.STOP &&
-        ((active_action && this.lap_boundary) || this.anotherLap()) &&
-        this.repeat_action !== Action.STRAIGHT);
-    let limit = this.steps[index].turn_speed;
-    if (a === Action.HEXAGON) limit = Math.min(limit, HEXAGON_SPEED_CM_S);
-    if (turn && cornerArcRow(this.steps[index], this.steps[index + 1])) {
-      // A rolling corner never stops the inner wheel, so the entry gate is the
-      // axle arc speed rather than the settle/pivot cap.
-      return CORNER_ARC_SPEED_CM_S;
-    }
-    return turn ? Math.min(limit, JUNCTION_SETTLE_SPEED_CM_S) : limit;
+    return this.index < this.count
+      ? Math.min(this.steps[this.index].turn_speed, WHEEL_TARGET_MAX_CM_S)
+      : 0.0;
   }
 
   private entrySpeedReady(): boolean {
@@ -636,6 +781,611 @@ export class RoutePlannerModel {
       Math.abs(this.measured_left_cm_s) <= limit &&
       Math.abs(this.measured_right_cm_s) <= limit
     );
+  }
+
+  private rowPivotApproachCm(): number {
+    const approach = this.steps[this.index].turn_approach_cm ?? 0;
+    return approach > 0.0 ? approach : TURN_PIVOT_APPROACH_CM;
+  }
+
+  public forkBiasDir(d: number): number {
+    if (this.index >= this.count || this.passing_junction) return 0;
+    const a = this.steps[this.index].action;
+    if (!routeActionIsFork(a)) return 0;
+    if (
+      this.state === RouteState.ROUTE_EXECUTING ||
+      this.state === RouteState.ROUTE_CLEARING
+    ) {
+      return a === Action.FORK_LEFT ? -1 : 1;
+    }
+    if (
+      (this.state === RouteState.ROUTE_FOLLOW ||
+        this.state === RouteState.ROUTE_CANDIDATE) &&
+      this.targetReady(d, true)
+    ) {
+      return a === Action.FORK_LEFT ? -1 : 1;
+    }
+    return 0;
+  }
+
+  public barHoldActive(d: number): boolean {
+    if (
+      this.index >= this.count ||
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_NONE ||
+      this.bar_hold_index !== this.index ||
+      this.bar_hold_complete
+    ) {
+      return false;
+    }
+    const phase =
+      this.state === RouteState.ROUTE_FOLLOW ||
+      this.state === RouteState.ROUTE_CANDIDATE ||
+      this.state === RouteState.ROUTE_BRAKING ||
+      (this.state === RouteState.ROUTE_CLEARING && this.passing_junction) ||
+      (this.state === RouteState.ROUTE_EXECUTING && this.turn_approaching);
+    return (
+      phase &&
+      d >= this.bar_hold_origin_cm &&
+      d - this.bar_hold_origin_cm < (this.steps[this.index].turn_approach_cm ?? 0)
+    );
+  }
+
+  private unbindBarHold(): void {
+    if (
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PENDING ||
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_SIDE
+    ) {
+      this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_PASS;
+    }
+  }
+
+  private barMarksCorner(): boolean {
+    if (
+      this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_PENDING ||
+      this.bar_hold_index !== this.index
+    ) {
+      return false;
+    }
+    const s = this.steps[this.index];
+    const approach = s.turn_approach_cm ?? 0;
+    if (s.segment_length_cm <= 0.0 || approach <= 0.0) return false;
+    const pivot = this.bar_hold_origin_cm + approach;
+    if (
+      pivot + GRAY_FORWARD_OFFSET_CM <
+      this.origin_cm + s.segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM
+    ) {
+      return false;
+    }
+    return this.targetReady(pivot, false);
+  }
+
+  public barHoldCapsSpeed(d: number): boolean {
+    if (this.index >= this.count) return true;
+    if (
+      this.state === RouteState.ROUTE_EXECUTING ||
+      this.state === RouteState.ROUTE_BRAKING ||
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_TARGET
+    ) {
+      return true;
+    }
+    if (this.barMarksCorner()) return true;
+    return (
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PENDING &&
+      this.targetReady(d, true)
+    );
+  }
+
+  private updateBarHold(
+    o: GrayObservation,
+    d: number,
+    h: number,
+    now: number
+  ): void {
+    const s = this.steps[this.index];
+    const approach = s.turn_approach_cm ?? 0;
+    const phase =
+      this.state === RouteState.ROUTE_FOLLOW ||
+      this.state === RouteState.ROUTE_CANDIDATE ||
+      (this.state === RouteState.ROUTE_CLEARING && this.passing_junction) ||
+      (this.state === RouteState.ROUTE_EXECUTING && this.turn_approaching) ||
+      this.state === RouteState.ROUTE_BRAKING;
+    const eligible =
+      approach > 0.0 &&
+      !s.corner_arc_enabled &&
+      (s.action === Action.LEFT ||
+        s.action === Action.RIGHT ||
+        s.action === Action.CUSTOM_TURN);
+    if (!eligible || !phase || this.bar_hold_index !== this.index) {
+      this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+      this.bar_hold_clear_count = 0;
+    }
+    if (this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_NONE) {
+      if (!this.bar_hold_complete) {
+        if (((now - this.bar_hold_ms) >>> 0) >= JUNCTION_APPROACH_TIMEOUT_MS) {
+          this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE);
+          return;
+        }
+        if (d - this.bar_hold_origin_cm >= approach) {
+          this.bar_hold_complete = true;
+        }
+      }
+      if (this.bar_hold_complete) {
+        const center =
+          this.state === RouteState.ROUTE_FOLLOW &&
+          routeIsNarrowLine(o) &&
+          o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+          Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
+          ((now - this.last_sample_ms) >>> 0) <= CONTROL_MAX_INTERVAL_MS;
+        if (!center) this.bar_hold_clear_count = 0;
+        else if (this.bar_hold_clear_count < LINE_CONFIRM_SAMPLES) {
+          ++this.bar_hold_clear_count;
+        }
+        if (
+          this.bar_hold_clear_count >= LINE_CONFIRM_SAMPLES &&
+          this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_PENDING
+        ) {
+          this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+        }
+      }
+      if (
+        this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_SIDE &&
+        !this.bar_hold_complete &&
+        this.state === RouteState.ROUTE_CANDIDATE &&
+        o.line_mask === 0xff &&
+        ((now - this.last_sample_ms) >>> 0) <= CONTROL_MAX_INTERVAL_MS
+      ) {
+        this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+      } else {
+        return;
+      }
+    }
+    if (
+      !eligible ||
+      !phase ||
+      this.state === RouteState.ROUTE_BRAKING ||
+      this.state === RouteState.ROUTE_EXECUTING
+    ) {
+      return;
+    }
+    const full_bar = o.line_mask === 0xff;
+    const pass_branch =
+      !this.post_turn_slow &&
+      !this.targetReady(d, true) &&
+      o.white_count >= 4 &&
+      routeGrayShowsBranch(o);
+    if (!full_bar && !pass_branch) return;
+    this.bar_hold_index = this.index;
+    this.bar_hold_origin_cm = d;
+    this.bar_hold_heading_rad = h;
+    this.bar_hold_ms = now;
+    this.bar_hold_clear_count = 0;
+    this.bar_hold_complete = false;
+    this.bar_hold_state =
+      this.state === RouteState.ROUTE_CLEARING
+        ? RouteBarHoldState.ROUTE_BAR_HOLD_PASS
+        : full_bar
+        ? RouteBarHoldState.ROUTE_BAR_HOLD_PENDING
+        : RouteBarHoldState.ROUTE_BAR_HOLD_SIDE;
+  }
+
+  private resetEvidence(now: number): void {
+    this.next_segment_origin_valid = false;
+    this.candidate_count = 0;
+    this.exit_count = 0;
+    this.approach_center_count = 0;
+    this.have_approach_center = false;
+    this.exit_candidate_pending = false;
+    this.turn_capturing = false;
+    this.corner_arc_complete = false;
+    this.arc_active = false;
+    this.arc_anchor_valid = false;
+    this.arc_roll_cm = 0.0;
+    this.arc_progress_rad = 0.0;
+    this.arc_radius_err_cm = 0.0;
+    this.arc_diff_slew_cm_s = 0.0;
+    this.arc_desired_heading_rad = this.entry_heading;
+    this.arc_base_heading_rad = this.entry_heading;
+    this.arc_last_heading = this.entry_heading;
+    this.arc_corner_cm = this.entry_cm;
+    this.arc_start_cm = this.entry_cm;
+    this.arc_outer_cm_s =
+      this.steps.length > 0 && this.index < this.count
+        ? Math.min(this.steps[this.index].turn_speed, WHEEL_TARGET_MAX_CM_S)
+        : CORNER_ARC_SPEED_CM_S;
+    this.arc_diff_cm_s = 0.0;
+    this.arc_lateral_cm = 0.0;
+    this.arc_along_cm = 0.0;
+    this.arc_across_cm = 0.0;
+    this.arc_heading_err_rad = 0.0;
+    this.arc_yaw_rate_rad_s = 0.0;
+    this.arc_exit_lead_rad = 0.0;
+    this.arc_entry_lead_rad = 0.0;
+    this.arc_entry_x_cm = 0.0;
+    this.arc_entry_y_cm = 0.0;
+    this.arc_entry_override = false;
+    this.arc_settle_rad = CORNER_ARC_SETTLE_RAD;
+    this.line_exit_confirmed = false;
+    this.turn_ended_on_line = false;
+    this.capture_line_seen = false;
+    this.candidate_separated = false;
+    this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+    this.candidate_sides = 0;
+    this.candidate_reject = JunctionReject.JUNCTION_REJECT_NONE;
+    this.previous_line_valid = false;
+    this.smooth_edge_sides = 0;
+    this.last_sample_ms = now;
+    this.hexagon = emptyHexagon();
+  }
+
+  private beginAction(d: number, h: number, now: number): void {
+    const was_braking = this.state === RouteState.ROUTE_BRAKING;
+    this.arc_brake_fallback_pivot = false;
+    const configured = (this.steps[this.index].turn_approach_cm ?? 0) > 0.0;
+    let approach_origin = configured && was_braking ? this.entry_cm : d;
+    let approach_heading = configured && was_braking ? this.entry_heading : h;
+    if (
+      configured &&
+      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_TARGET &&
+      this.bar_hold_index === this.index
+    ) {
+      approach_origin = this.bar_hold_origin_cm;
+      approach_heading = this.bar_hold_heading_rad;
+    }
+    this.state = RouteState.ROUTE_EXECUTING;
+    this.phase_ms = now;
+    this.entry_cm = d;
+    this.entry_heading = approach_heading;
+    this.action_start_heading = this.entry_heading;
+    this.turn_approach_origin_cm = approach_origin;
+    this.turn_approach_cm = this.rowPivotApproachCm();
+    let uses_arc = this.usesCornerArc();
+    if (uses_arc) this.turn_approach_cm = 0.0;
+    const eff_action = this.currentAction();
+    this.turn_approaching =
+      !this.passing_junction &&
+      !uses_arc &&
+      this.steps[this.index].action !== Action.HEXAGON &&
+      eff_action !== Action.STRAIGHT &&
+      eff_action !== Action.STOP &&
+      !routeActionIsFork(eff_action);
+    const have_confirm = this.arc_confirm_valid;
+    const confirm_cm = this.arc_confirm_cm;
+    const confirm_h = this.arc_confirm_heading_rad;
+    const confirm_x = this.arc_confirm_x_cm;
+    const confirm_y = this.arc_confirm_y_cm;
+    this.arc_confirm_valid = false;
+    if (uses_arc && have_confirm) {
+      this.entry_heading = confirm_h;
+      this.action_start_heading = confirm_h;
+    }
+    this.resetEvidence(now);
+    if (uses_arc) {
+      const hbase = this.entry_heading;
+      const corner_lead_cm = Math.max(
+        CORNER_ARC_RADIUS_CM,
+        GRAY_FORWARD_OFFSET_CM - CORNER_ARC_CONFIRM_LAG_CM
+      );
+      const base_confirm_cm = have_confirm ? confirm_cm : d;
+      const target_abs = Math.abs(this.turnTargetRad());
+      const tan_len =
+        CORNER_ARC_RADIUS_CM * Math.tan(0.5 * Math.min(target_abs, 2.6));
+      const v_turn = Math.min(
+        this.steps[this.index].turn_speed,
+        WHEEL_TARGET_MAX_CM_S
+      );
+      const enter_tol = Math.min(
+        0.5 * target_abs * CORNER_ARC_RADIUS_CM,
+        Math.max(CORNER_ARC_ENTER_TOL_CM, v_turn * CORNER_ARC_ENTRY_LEAD_S)
+      );
+      const e_confirm_cm = base_confirm_cm + corner_lead_cm - tan_len;
+      const k_confirm_cm = base_confirm_cm + corner_lead_cm;
+      const overrun_cm = d - e_confirm_cm;
+      if (was_braking && have_confirm && overrun_cm > 0.0) {
+        if (d > k_confirm_cm + enter_tol) {
+          this.fail(RouteFailure.ROUTE_FAILURE_ENTRY_SPEED);
+          return;
+        }
+        if (overrun_cm > enter_tol) {
+          this.arc_brake_fallback_pivot = true;
+          this.turn_approach_cm = this.rowPivotApproachCm();
+          this.turn_approach_origin_cm = confirm_cm;
+          this.turn_approaching =
+            !this.passing_junction &&
+            this.steps[this.index].action !== Action.HEXAGON &&
+            eff_action !== Action.STRAIGHT &&
+            eff_action !== Action.STOP &&
+            !routeActionIsFork(eff_action) &&
+            d - confirm_cm < this.turn_approach_cm;
+          uses_arc = false;
+        } else if (
+          this.pose_valid &&
+          Number.isFinite(this.pose_axle_x_cm) &&
+          Number.isFinite(this.pose_axle_y_cm)
+        ) {
+          this.arc_entry_override = true;
+          this.arc_entry_x_cm = this.pose_axle_x_cm;
+          this.arc_entry_y_cm = this.pose_axle_y_cm;
+        }
+      }
+      if (uses_arc) {
+        this.arc_base_heading_rad = hbase;
+        this.arc_desired_heading_rad = hbase;
+        this.arc_last_heading = h;
+        this.arc_corner_cm = k_confirm_cm;
+        this.arc_start_cm = d;
+        if (this.pose_valid) {
+          const ax =
+            have_confirm && Number.isFinite(confirm_x)
+              ? confirm_x
+              : this.pose_axle_x_cm;
+          const ay =
+            have_confirm && Number.isFinite(confirm_y)
+              ? confirm_y
+              : this.pose_axle_y_cm;
+          if (Number.isFinite(ax) && Number.isFinite(ay)) {
+            const wh0 = hbase + this.start_heading_rad;
+            const ux = Math.cos(wh0);
+            const uy = Math.sin(wh0);
+            this.arc_anchor_x_cm = ax + corner_lead_cm * ux;
+            this.arc_anchor_y_cm = ay + corner_lead_cm * uy;
+            this.arc_anchor_valid = true;
+          }
+        }
+      }
+    }
+    this.updateArcDisabledReason();
+    if (!this.passing_junction) {
+      this.post_turn_slow = false;
+      this.post_turn_samples = 0;
+    }
+    this.last_arc_ms = now;
+    this.arc_just_exited = false;
+    this.arc_exit_speed_cm_s = 0.0;
+    if (
+      this.steps[this.index].action === Action.HEXAGON &&
+      !this.passing_junction
+    ) {
+      this.hexagon = {
+        ...emptyHexagon(),
+        state: HexagonState.HEXAGON_ENTERING,
+        phase_ms: now,
+        action_ms: now,
+        line_ms: now,
+        phase_cm: d,
+        line_cm: d,
+        branch_cm: d,
+        hold_heading: h,
+        target_heading: h,
+        speed_cm_s: Math.min(
+          this.steps[this.index].turn_speed,
+          WHEEL_TARGET_MAX_CM_S
+        ),
+      };
+    }
+  }
+
+  private acceptTarget(d: number, h: number, now: number): void {
+    if (this.steps[this.index].action === Action.STOP) {
+      if (this.anotherLap()) {
+        ++this.completed_laps;
+        this.lap_boundary = true;
+        this.beginAction(d, h, now);
+        return;
+      }
+      ++this.completed_laps;
+      this.state = RouteState.ROUTE_FINISHED;
+      this.stop_pending = true;
+      return;
+    }
+    this.beginAction(d, h, now);
+  }
+
+  private anchorNextSegment(d: number, now: number): void {
+    this.next_segment_origin_cm = d;
+    this.next_segment_ms = now;
+    if (!this.passing_junction && this.usesCornerArc()) {
+      const R = CORNER_ARC_RADIUS_CM;
+      const half_t = 0.5 * Math.min(Math.abs(this.turnTargetRad()), 2.6);
+      const arc_out =
+        this.pose_valid && this.arc_anchor_valid
+          ? this.arc_along_cm
+          : R * Math.tan(half_t);
+      const extra_out = Math.min(
+        R + 4.0,
+        Math.max(0.0, arc_out - WHEEL_TRACK_CM * 0.5)
+      );
+      this.next_segment_origin_cm -= extra_out;
+    }
+    this.next_segment_origin_valid = true;
+    this.search_pending = false;
+  }
+
+  private enterClear(d: number, now: number): void {
+    const a = this.currentAction();
+    const is_turn = a !== Action.STRAIGHT && !routeActionIsFork(a);
+    this.state = RouteState.ROUTE_CLEARING;
+    if (!this.passing_junction && is_turn) {
+      this.post_turn_slow = this.pose_mode;
+      this.post_turn_samples = 0;
+    } else if (!this.passing_junction) {
+      this.post_turn_slow = false;
+      this.post_turn_samples = 0;
+    }
+    this.phase_ms = now;
+    this.clear_cm = d;
+    this.exit_count = 0;
+    this.exit_candidate_pending = false;
+    this.turn_capturing = false;
+    this.turn_ended_on_line = true;
+    if (!this.passing_junction && is_turn) this.anchorNextSegment(d, now);
+    if (!is_turn) {
+      this.capture_line_ms = now;
+      this.capture_line_cm = d;
+    }
+  }
+
+  private completeClear(d: number, _h: number, now: number): boolean {
+    const passed = this.passing_junction;
+    if (passed) {
+      this.passing_junction = false;
+    } else {
+      this.index = this.lap_boundary ? 0 : this.index + 1;
+      this.lap_boundary = false;
+      if (this.index >= this.count) {
+        this.fail(RouteFailure.ROUTE_FAILURE_INVALID);
+        return false;
+      }
+      this.junctions_seen = 0;
+      if (this.post_turn_samples >= LINE_CONFIRM_SAMPLES) {
+        this.post_turn_slow = false;
+        this.arc_just_exited = false;
+      }
+      this.origin_cm = this.next_segment_origin_valid
+        ? this.next_segment_origin_cm
+        : this.clear_cm;
+      this.segment_ms = this.next_segment_origin_valid
+        ? this.next_segment_ms
+        : this.phase_ms;
+      this.final_segment_origin_cm = this.origin_cm;
+      this.search_pending =
+        this.steps[this.index].segment_length_cm > 0.0 &&
+        d - this.origin_cm >= this.steps[this.index].segment_length_cm;
+      if (this.search_pending) {
+        this.search_ms = now;
+        this.search_origin_cm = d;
+      }
+    }
+    this.final_segment_active = true;
+    this.state = RouteState.ROUTE_FOLLOW;
+    this.arc_brake_fallback_pivot = false;
+    this.resetEvidence(now);
+    this.updateArcDisabledReason();
+    return true;
+  }
+
+  private hexagonUpdate(
+    o: GrayObservation,
+    d: number,
+    h: number,
+    now: number,
+    adjacent: boolean
+  ): void {
+    const x = this.hexagon;
+    const dir = this.turnTargetRad() >= 0.0 ? 1 : -1;
+    const target_rad = Math.abs(this.turnTargetRad());
+    const h0 = this.entry_heading;
+    const hbase = h0;
+    const axle_x = this.pose_axle_x_cm;
+    const axle_y = this.pose_axle_y_cm;
+    x.speed_cm_s = Math.min(
+      this.steps[this.index].turn_speed,
+      WHEEL_TARGET_MAX_CM_S
+    );
+    if (
+      ((now - x.action_ms) >>> 0) >= HEXAGON_ACTION_TIMEOUT_MS ||
+      Math.abs(d - this.entry_cm) >= HEXAGON_ACTION_MAX_CM
+    ) {
+      this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
+      return;
+    }
+    const net = (h - h0) * dir;
+    if (net < -JUNCTION_WRONG_WAY_RAD) {
+      this.fail(RouteFailure.ROUTE_FAILURE_WRONG_WAY);
+      return;
+    }
+    if (net > target_rad + HEXAGON_OVERANGLE_RAD) {
+      this.fail(RouteFailure.ROUTE_FAILURE_TURN_LIMIT);
+      return;
+    }
+    if (o.line_mask !== 0 && adjacent) {
+      x.line_ms = now;
+      x.line_cm = d;
+    }
+    if (x.state === HexagonState.HEXAGON_ENTERING) {
+      const hs = this.steps[this.index];
+      const approach = hs.turn_approach_cm ?? 0;
+      const approach_cm = approach > 0.0 ? approach : HEXAGON_ARC_APPROACH_CM;
+      const v0_d =
+        this.origin_cm + hs.segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM;
+      const reached =
+        d - this.entry_cm >= approach_cm ||
+        (hs.segment_length_cm > 0.0 && d >= v0_d);
+      if (!reached) {
+        x.turning = false;
+        x.use_line = false;
+        x.target_heading = hbase;
+        return;
+      }
+      const R = HEXAGON_ARC_RADIUS_CM;
+      const wh0 = hbase + this.start_heading_rad;
+      const nx = -dir * Math.sin(wh0);
+      const ny = dir * Math.cos(wh0);
+      if (this.pose_valid) {
+        x.center_x_cm = axle_x + R * nx;
+        x.center_y_cm = axle_y + R * ny;
+        x.last_alpha_rad = Math.atan2(-ny, -nx);
+      }
+      x.phase_ms = now;
+      x.phase_cm = d;
+      x.arc_progress_rad = 0.0;
+      x.radius_err_cm = 0.0;
+      x.turning = true;
+      x.use_line = false;
+      x.target_heading = hbase;
+      x.state = HexagonState.HEXAGON_FOLLOWING;
+      return;
+    }
+    if (x.state === HexagonState.HEXAGON_FOLLOWING) {
+      const R = HEXAGON_ARC_RADIUS_CM;
+      const s_arc = Math.max(0.0, d - x.phase_cm);
+      let phi = s_arc / R;
+      let radial_trim = 0.0;
+      if (this.pose_valid) {
+        const rx = axle_x - x.center_x_cm;
+        const ry = axle_y - x.center_y_cm;
+        const r = Math.hypot(rx, ry);
+        x.radius_err_cm = r - R;
+        if (r > 5.0) {
+          const alpha = Math.atan2(ry, rx);
+          x.arc_progress_rad += fastWrapRad(alpha - x.last_alpha_rad) * dir;
+          x.last_alpha_rad = alpha;
+          phi = Math.max(0.0, x.arc_progress_rad);
+        } else {
+          x.arc_progress_rad = phi;
+        }
+        const max_trim =
+          target_rad - phi < 0.35 ? 0.10 : HEXAGON_ARC_RADIAL_MAX_RAD;
+        radial_trim = clampSym(
+          HEXAGON_ARC_RADIAL_KP * x.radius_err_cm,
+          max_trim
+        );
+        if (target_rad - phi < 0.25) {
+          radial_trim *= Math.max(0.0, (target_rad - phi) / 0.25);
+        }
+      } else {
+        x.arc_progress_rad = phi;
+        x.radius_err_cm = 0.0;
+      }
+      x.target_heading = hbase + dir * (Math.min(target_rad, phi) + radial_trim);
+      x.turning = true;
+      const yaw_progress = (h - hbase) * dir;
+      if (
+        yaw_progress >= target_rad - HEXAGON_ARC_EXIT_TOL_RAD &&
+        s_arc >= HEXAGON_ARC_MIN_PROGRESS_RATIO * R * target_rad &&
+        (!this.pose_valid || x.arc_progress_rad >= target_rad - 0.35)
+      ) {
+        x.turning = false;
+        x.state = HexagonState.HEXAGON_DONE;
+        this.line_exit_confirmed = true;
+        this.line_exit_heading_rad = hbase + dir * target_rad;
+        this.arc_just_exited = true;
+        this.arc_exit_speed_cm_s = Math.min(
+          this.steps[this.index].turn_speed,
+          WHEEL_TARGET_MAX_CM_S
+        );
+        this.enterClear(d, now);
+      }
+    }
   }
 
   public planningIndex(): number {
@@ -651,47 +1401,26 @@ export class RoutePlannerModel {
   }
 
   public planningOrigin(): number {
-    return this.state === RouteState.ROUTE_CLEARING &&
-      !this.passing_junction &&
-      this.next_segment_origin_valid
-      ? this.next_segment_origin_cm
-      : this.final_segment_origin_cm;
+    return this.planningIndex() === this.index
+      ? this.origin_cm
+      : this.next_segment_origin_cm;
   }
 
   public planningEntrySpeedLimit(): number {
-    const preview =
-      this.state === RouteState.ROUTE_CLEARING &&
-      !this.passing_junction &&
-      this.next_segment_origin_valid;
-    return this.entrySpeedLimitAt(this.planningIndex(), !preview);
-  }
-
-  public cruiseSpeed(): number {
-    const s = this.steps[this.planningIndex()];
-    return s.segment_length_cm > ROUTE_LONG_SEGMENT_CM
-      ? s.cruise_speed
-      : ROUTE_SHORT_SPEED_CM_S;
-  }
-
-  public targetReady(d: number, next: boolean): boolean {
-    const s = this.steps[this.index];
-    // Positive segment distance is mandatory; count cannot release it early.
-    // Readiness only arms a subsequently confirmed grey node, never a pose turn.
-    // 2026-11-10: the mileage is the sensor bar's (24 cm ahead of the axle), so a
-    // corner node seen by the bar authorizes instead of being dropped as passing.
-    if (s.segment_length_cm > 0) {
-      return d + ROUTE_GATE_LOOKAHEAD_CM - this.origin_cm >= s.segment_length_cm;
-    }
-    return s.junction_count > 0 &&
-      this.junctions_seen + (next ? 1 : 0) >= s.junction_count;
+    const idx = this.planningIndex();
+    return idx < this.count
+      ? Math.min(this.steps[idx].turn_speed, WHEEL_TARGET_MAX_CM_S)
+      : 0.0;
   }
 
   private refreshDistance(d: number, now: number): void {
-    const s = this.steps[this.planningIndex()];
+    this.final_segment_active = true;
+    this.final_segment_origin_cm = this.origin_cm;
     if (
-      s.segment_length_cm > 0 &&
-      d - this.planningOrigin() >= s.segment_length_cm &&
-      !this.search_pending
+      this.state === RouteState.ROUTE_FOLLOW &&
+      !this.search_pending &&
+      this.steps[this.index].segment_length_cm > 0.0 &&
+      d - this.origin_cm >= this.steps[this.index].segment_length_cm
     ) {
       this.search_pending = true;
       this.search_ms = now;
@@ -699,808 +1428,37 @@ export class RoutePlannerModel {
     }
   }
 
-  private resetEvidence(now: number): void {
-    this.next_segment_origin_valid = false;
-    this.candidate_count = this.exit_count = this.approach_center_count = 0;
-    this.have_approach_center = this.exit_candidate_pending = false;
-    this.turn_capturing = this.corner_arc_complete = false;
-    this.arc_active = false;
-    this.arc_roll_cm = this.arc_progress_rad = this.arc_radius_err_cm = 0;
-    this.arc_diff_slew_cm_s = 0;
-    this.arc_desired_heading_rad = this.entry_heading;
-    this.arc_outer_cm_s = CORNER_ARC_SPEED_CM_S;
-    this.arc_diff_cm_s = 0;
-    this.arc_lateral_cm = 0;
-    this.turn_rewind_active = this.turn_rewind_pending = false;
-    this.line_exit_confirmed = this.turn_ended_on_line = this.capture_line_seen = false;
-    this.capture_line_samples = 0;
-    this.turn_exit_search = false;
-    this.next_junction_samples = 0;
-    this.turn_branch_samples = 0;
-    this.turn_branch_sides = 0;
-    this.candidate_separated = false;
-    this.line_confirmed_exit_used = false;
-    this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
-    this.candidate_sides = 0;
-    this.next_junction_sides = 0;
-    this.candidate_reject = JunctionReject.JUNCTION_REJECT_NONE;
-    this.previous_line_valid = false;
-    this.smooth_edge_sides = 0;
-    this.component_recovery_active = this.component_recovery_used = false;
-    this.component_recovery_line_samples = 0;
-    this.last_sample_ms = now;
-    this.hexagon = {
-      state: HexagonState.HEXAGON_OFF,
-      phase_ms: 0,
-      action_ms: 0,
-      line_ms: 0,
-      branch_ms: 0,
-      center_ms: 0,
-      phase_cm: 0,
-      line_cm: 0,
-      branch_cm: 0,
-      center_cm: 0,
-      hold_heading: 0,
-      line_samples: 0,
-      branch_samples: 0,
-      center_samples: 0,
-      line_seen: false,
-      use_line: false,
-      center_pending: false,
-      exit_armed: false,
-      target_heading: 0,
-      turning: false,
-      turn_index: 0,
-      vertex_x_cm: 0,
-      speed_cm_s: 0,
-      vertex_y_cm: 0,
-      leg_start_cm: 0,
-      leg_from_x_cm: 0,
-      leg_from_y_cm: 0,
-      cross_cm: 0,
-    };
+  public cruiseSpeed(): number {
+    if (this.index >= this.count) return 0.0;
+    return this.steps[this.index].cruise_speed;
   }
 
-  private rowTurnApproachCm(): number {
-    const approach = this.steps[this.index].turn_approach_cm ?? 0;
-    return approach > 0 ? approach : TURN_PIVOT_APPROACH_CM;
-  }
-
-  /** Mirror of route_bar_hold_active(): the latched transverse bar keeps the
-   * confirmed entry heading for the row's configured straight distance. */
-  public barHoldActive(d: number): boolean {
-    if (this.index >= this.count ||
-      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_NONE ||
-      this.bar_hold_index !== this.index ||
-      this.bar_hold_complete) return false;
-    const phase =
-      this.state === RouteState.ROUTE_FOLLOW ||
-      this.state === RouteState.ROUTE_CANDIDATE ||
-      this.state === RouteState.ROUTE_BRAKING ||
-      (this.state === RouteState.ROUTE_CLEARING && this.passing_junction) ||
-      (this.state === RouteState.ROUTE_EXECUTING && this.turn_approaching);
-    return phase && d >= this.bar_hold_origin_cm &&
-      d - this.bar_hold_origin_cm < (this.steps[this.index].turn_approach_cm ?? 0);
-  }
-
-  /** Candidate cancellation / side change only unbinds the bar; it never
-   * cancels the steering hold (C: unbind_bar_hold). */
-  private unbindBarHold(): void {
-    if (this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PENDING) {
-      this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_PASS;
-    }
-  }
-
-  /** A bar is this row's corner only when the pivot start (first bar frame +
-   * the row's straight distance) puts the 24 cm look-ahead bar on the segment
-   * end. Mid-row printed-resistor end walls stay "passing" nodes. */
-  private barMarksCorner(): boolean {
-    if (this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_PENDING ||
-      this.bar_hold_index !== this.index) return false;
+  public targetReady(d: number, next: boolean): boolean {
+    if (this.index >= this.count) return false;
     const s = this.steps[this.index];
-    const approach = s.turn_approach_cm ?? 0;
-    if (s.segment_length_cm <= 0 || approach <= 0) return false;
-    const pivot = this.bar_hold_origin_cm + approach;
-    if (pivot + GRAY_FORWARD_OFFSET_CM <
-      this.origin_cm + s.segment_length_cm + ROUTE_WAYPOINT_MARGIN_CM) return false;
-    return this.targetReady(pivot, false);
-  }
-
-  private updateBarHold(o: GrayObservation, d: number, h: number, now: number): void {
-    const s = this.steps[this.index];
-    const phase =
-      this.state === RouteState.ROUTE_FOLLOW ||
-      this.state === RouteState.ROUTE_CANDIDATE ||
-      (this.state === RouteState.ROUTE_CLEARING && this.passing_junction) ||
-      (this.state === RouteState.ROUTE_EXECUTING && this.turn_approaching) ||
-      this.state === RouteState.ROUTE_BRAKING;
-    const eligible = (s.turn_approach_cm ?? 0) > 0 &&
-      !s.corner_arc_enabled &&
-      (s.short_link_cm ?? 0) === 0 &&
-      (s.action === Action.LEFT || s.action === Action.RIGHT || s.action === Action.CUSTOM_TURN);
-    if (!eligible || !phase || this.bar_hold_index !== this.index) {
-      this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
-      this.bar_hold_clear_count = 0;
+    if (s.segment_length_cm > 0.0) {
+      return d + ROUTE_GATE_LOOKAHEAD_CM - this.origin_cm >= s.segment_length_cm;
     }
-    if (this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_NONE) {
-      if (!this.bar_hold_complete) {
-        if (now - this.bar_hold_ms >= JUNCTION_APPROACH_TIMEOUT_MS) {
-          this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE);
-          return;
-        }
-        if (d - this.bar_hold_origin_cm >= (s.turn_approach_cm ?? 0)) {
-          this.bar_hold_complete = true;
-        }
-      }
-      if (this.bar_hold_complete) {
-        const center =
-          this.state === RouteState.ROUTE_FOLLOW &&
-          routeIsNarrowLine(o) &&
-          o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
-          Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
-          now - this.last_sample_ms <= CONTROL_MAX_INTERVAL_MS;
-        if (!center) this.bar_hold_clear_count = 0;
-        else if (this.bar_hold_clear_count < LINE_CONFIRM_SAMPLES) this.bar_hold_clear_count++;
-        if (this.bar_hold_clear_count >= LINE_CONFIRM_SAMPLES &&
-          this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_PENDING) {
-          this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
-        }
-      }
-      return;
-    }
-    /* Steering freezes on the first filtered 0xFF bar; node confirmation stays
-     * independent. An early bar can never be reused after the distance gate. */
-    if (!eligible || !phase ||
-      this.state === RouteState.ROUTE_BRAKING ||
-      this.state === RouteState.ROUTE_EXECUTING ||
-      o.line_mask !== 0xff) return;
-    this.bar_hold_index = this.index;
-    this.bar_hold_origin_cm = d;
-    this.bar_hold_heading_rad = h;
-    this.bar_hold_ms = now;
-    this.bar_hold_clear_count = 0;
-    this.bar_hold_complete = false;
-    this.bar_hold_state = this.state === RouteState.ROUTE_CLEARING
-      ? RouteBarHoldState.ROUTE_BAR_HOLD_PASS
-      : RouteBarHoldState.ROUTE_BAR_HOLD_PENDING;
-  }
-
-  private beginAction(d: number, h: number, now: number): void {
-    const explicitApproach = (this.steps[this.index].turn_approach_cm ?? 0) > 0;
-    let approachOrigin = explicitApproach && this.state === RouteState.ROUTE_BRAKING
-      ? this.entry_cm : d;
-    let approachHeading = explicitApproach && this.state === RouteState.ROUTE_BRAKING
-      ? this.entry_heading : h;
-    if (explicitApproach &&
-      this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_TARGET &&
-      this.bar_hold_index === this.index &&
-      !this.short_link_active) {
-      approachOrigin = this.bar_hold_origin_cm;
-      approachHeading = this.bar_hold_heading_rad;
-    }
-    this.state = RouteState.ROUTE_EXECUTING;
-    this.phase_ms = now;
-    this.entry_cm = d;
-    if (!this.short_link_active) this.entry_heading = approachHeading;
-    this.action_start_heading = this.entry_heading;
-    this.turn_approach_origin_cm = approachOrigin;
-    this.turn_approach_cm = Math.max(0.0, this.rowTurnApproachCm() -
-      (!explicitApproach && this.pose_mode ? this.pose_trigger_late_cm : 0.0));
-    const current = this.currentAction();
-    this.turn_approaching = !this.passing_junction &&
-      !this.usesCornerArc() &&
-      this.steps[this.index].action !== Action.HEXAGON &&
-      current !== Action.STRAIGHT &&
-      current !== Action.STOP &&
-      (explicitApproach ||
-        Math.abs(Math.abs(this.turnTargetRad()) - JUNCTION_TURN_TARGET_RAD) < 1e-4);
-    this.resetEvidence(now);
-    this.last_arc_ms = now;
-    this.arc_just_exited = false;
-    if (this.steps[this.index].action === Action.HEXAGON && !this.passing_junction) {
-      this.hexagon = {
-        state: HexagonState.HEXAGON_ENTERING,
-        phase_ms: now,
-        action_ms: now,
-        line_ms: now,
-        branch_ms: 0,
-        center_ms: 0,
-        phase_cm: d,
-        line_cm: d,
-        branch_cm: d,
-        center_cm: 0,
-        hold_heading: h,
-        line_samples: 0,
-        branch_samples: 0,
-        center_samples: 0,
-        line_seen: false,
-        use_line: false,
-        center_pending: false,
-        exit_armed: false,
-        target_heading: 0,
-        turning: false,
-        turn_index: 0,
-        vertex_x_cm: 0,
-        speed_cm_s: 0,
-        vertex_y_cm: 0,
-        leg_start_cm: 0,
-        leg_from_x_cm: 0,
-        leg_from_y_cm: 0,
-        cross_cm: 0,
-      };
-    }
-  }
-
-  private acceptTarget(d: number, h: number, now: number): void {
-    if (this.steps[this.index].action === Action.STOP) {
-      const repeat = this.anotherLap();
-      this.completed_laps++;
-      if (!repeat) {
-        this.state = RouteState.ROUTE_FINISHED;
-        this.stop_pending = true;
-        return;
-      }
-      this.lap_boundary = true;
-    }
-    this.beginAction(d, h, now);
-  }
-
-  private anchorNextSegment(d: number, now: number): void {
-    this.next_segment_origin_cm = d;
-    this.next_segment_ms = now;
-    this.next_segment_origin_valid = true;
-    this.search_pending = false;
-  }
-
-  private startShortLinkTracking(d: number, h: number, now: number): void {
-    this.short_link_active = false;
-    this.short_link_tracking = !this.passing_junction && this.index + 1 < this.count &&
-      shortLinkLength(this.steps[this.index + 1]) > 0 && ordinaryRightAngle(this.steps[this.index]);
-    if (!this.short_link_tracking) return;
-    this.short_link_heading = this.entry_heading + this.turnTargetRad();
-    this.short_link_forward_cm = this.short_link_lateral_cm = 0;
-    this.short_link_last_cm = d; this.short_link_last_heading = h; this.short_link_ms = now;
-  }
-
-  private enterClear(d: number, now: number): void {
-    if (this.short_link_tracking && !this.passing_junction && this.line_exit_confirmed &&
-      this.index + 1 < this.count && shortLinkLength(this.steps[this.index + 1]) > 0) {
-      if (Math.abs(this.line_exit_heading_rad - this.short_link_heading) > SHORT_LINK_MAX_HEADING_RAD) {
-        this.short_link_tracking = false;
-      } else {
-        // Previous lateral pivot motion includes its actual coast footprint.
-        this.short_link_pivot_lead_cm = Math.max(WHEEL_TRACK_CM * 0.5, Math.abs(this.short_link_lateral_cm));
-        if (this.short_link_pivot_lead_cm > SHORT_LINK_MAX_LATERAL_CM ||
-          shortLinkLength(this.steps[this.index + 1]) - this.short_link_pivot_lead_cm - this.short_link_forward_cm < 1) {
-          this.short_link_tracking = false; this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE); return;
-        }
-        ++this.index; this.junctions_seen = 0;
-        this.origin_cm = this.final_segment_origin_cm = d; this.segment_ms = now;
-        this.beginAction(d, this.short_link_heading, now);
-        this.short_link_active = true;
-        const remaining = shortLinkLength(this.steps[this.index]) - this.short_link_pivot_lead_cm - this.short_link_forward_cm;
-        this.turn_approach_origin_cm = d - (this.rowTurnApproachCm() - remaining);
-        return;
-      }
-    }
-    this.state = RouteState.ROUTE_CLEARING;
-    this.post_turn_slow = this.pose_mode;
-    this.phase_ms = now;
-    this.clear_cm = d;
-    this.exit_count = 0;
-    this.exit_candidate_pending = false;
-    this.turn_capturing = false;
-    this.turn_ended_on_line = true;
-    if (!this.passing_junction && this.currentAction() !== Action.STRAIGHT) {
-      this.anchorNextSegment(d, now);
-    }
-    if (this.currentAction() === Action.STRAIGHT) {
-      this.capture_line_ms = now;
-      this.capture_line_cm = d;
-    }
-  }
-
-  /** The estimated corner may drift when a real node authorizes a later turn.
-   * Full angle ends the pivot, but never grants a short link without a real exit. */
-  private beginTurnExitSearch(d: number, now: number): void {
-    this.turn_exit_search = true;
-    this.capture_line_ms = now;
-    this.capture_line_cm = d;
-    this.capture_line_samples = this.exit_count = 0;
-    this.exit_candidate_pending = false;
-    this.turn_capturing = this.capture_line_seen = this.line_exit_confirmed = false;
-    this.turn_ended_on_line = false;
-    this.turn_rewind_active = this.turn_rewind_pending = false;
-    this.component_recovery_active = false;
-  }
-
-  private updateTurnExitSearch(
-    o: GrayObservation,
-    d: number,
-    h: number,
-    now: number,
-    adjacent: boolean
-  ): void {
-    /* Deadlines precede even the third valid exit frame. Noise never renews them. */
-    if (now - this.capture_line_ms >= JUNCTION_EXIT_SEARCH_TIMEOUT_MS ||
-      Math.abs(d - this.capture_line_cm) >= JUNCTION_EXIT_SEARCH_MAX_CM) {
-      this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE);
-      return;
-    }
-    if (this.short_link_tracking && this.index + 1 < this.count) {
-      const lead = Math.max(WHEEL_TRACK_CM * 0.5, Math.abs(this.short_link_lateral_cm));
-      if (lead > SHORT_LINK_MAX_LATERAL_CM ||
-        shortLinkLength(this.steps[this.index + 1]) - lead - this.short_link_forward_cm < 1.0) {
-        this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE);
-        return;
-      }
-    }
-    /* On a short link a real narrow exit at position +3 may be all the room
-     * there is; qualify by the outgoing heading and let enterClear charge the
-     * search travel to the link. */
-    const shortExit = this.short_link_tracking && this.index + 1 < this.count &&
-      shortLinkLength(this.steps[this.index + 1]) > 0;
-    const positionLimit = shortExit
-      ? JUNCTION_SHORT_LINK_EXIT_POSITION_LIMIT
-      : JUNCTION_CENTER_LIMIT;
-    const narrowExit = adjacent && routeIsNarrowLine(o) &&
-      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
-      (!shortExit || Math.abs(h - this.short_link_heading) <= SHORT_LINK_MAX_HEADING_RAD);
-    const centered = narrowExit && Math.abs(o.position) <= positionLimit;
-    if (!centered) this.exit_count = 0;
-    else if (this.exit_count < LINE_CONFIRM_SAMPLES) this.exit_count++;
-    this.capture_line_samples = this.exit_count;
-    let confirmed = this.exit_count >= LINE_CONFIRM_SAMPLES;
-    /* 2026-11-10 实车（索引 9 → 环岛）：搜索只保持出口航向、冻结灰度位置 PID，
-     * 枢轴留下的横向残差会让真正的出口线一直停在 8 路杆最外侧（0x03,
-     * position=-6），在 12 cm 预算内不可能自己回中；旧的“连续 3 帧居中”规则
-     * 必然超限 EXIT_RECAPTURE，车停在环岛斜边与 x=345 线的交点之前。
-     * 持续可见的窄单区域线本身就是出口证据，交给离口位置 PID 回中即可；
-     * 宽线/多区域/空心图形和单帧笔画仍不满足下面的稳定窗口。 */
-    if (narrowExit && !shortExit && !confirmed) {
-      if (!this.exit_candidate_pending) {
-        this.exit_candidate_pending = true;
-        this.exit_candidate_ms = now;
-        this.exit_candidate_cm = d;
-      } else if (now - this.exit_candidate_ms >= JUNCTION_EXIT_SEARCH_EDGE_STABLE_MS &&
-        d - this.exit_candidate_cm >= JUNCTION_EXIT_SEARCH_EDGE_STABLE_CM) {
-        confirmed = true;
-      }
-    } else if (!narrowExit) this.exit_candidate_pending = false;
-    if (!confirmed) return;
-    this.exit_candidate_pending = false;
-    this.turn_exit_search = false;
-    this.capture_line_seen = true;
-    this.line_exit_confirmed = true;
-    this.line_exit_heading_rad = h;
-    this.enterClear(d, now);
-  }
-
-  private completeClear(d: number, now: number): boolean {
-    const passed = this.passing_junction;
-    if (passed) {
-      this.passing_junction = false;
-    } else {
-      this.index = this.lap_boundary ? 0 : this.index + 1;
-      this.lap_boundary = false;
-      if (this.index >= this.count) {
-        this.fail(RouteFailure.ROUTE_FAILURE_INVALID);
-        return false;
-      }
-      this.junctions_seen = 0;
-    }
-
-    if (!passed) {
-      this.origin_cm = this.next_segment_origin_valid
-        ? this.next_segment_origin_cm
-        : this.clear_cm;
-      this.segment_ms = this.next_segment_origin_valid
-        ? this.next_segment_ms
-        : this.phase_ms;
-      this.final_segment_origin_cm = this.origin_cm;
-      this.search_pending =
-        this.steps[this.index].segment_length_cm > 0 &&
-        d - this.origin_cm >= this.steps[this.index].segment_length_cm;
-      if (this.search_pending) {
-        this.search_ms = now;
-        this.search_origin_cm = d;
-      }
-    }
-
-    this.final_segment_active = true;
-    this.state = RouteState.ROUTE_FOLLOW;
-    this.resetEvidence(now);
-    return true;
-  }
-
-  private componentRecovery(
-    o: GrayObservation,
-    d: number,
-    h: number,
-    now: number,
-    adjacent: boolean,
-    eligible: boolean
-  ): boolean {
-    const graphic =
-      o.white_count >= 2 &&
-      (o.region_count > 1 || o.white_count > JUNCTION_STRAIGHT_EXIT_MAX_WIDTH);
-    if (
-      !this.component_recovery_active &&
-      !this.component_recovery_used &&
-      eligible &&
-      graphic &&
-      adjacent
-    ) {
-      this.component_recovery_active = this.component_recovery_used = true;
-      this.component_recovery_ms = now;
-      this.component_recovery_cm = d;
-      this.component_recovery_heading =
-        this.currentAction() === Action.STRAIGHT ? this.entry_heading : h;
-      this.component_recovery_line_samples = 0;
-      this.exit_count = 0;
-      this.exit_candidate_pending = false;
-      this.next_junction_samples = this.approach_center_count = 0;
-    }
-    if (!this.component_recovery_active) return false;
-    this.turn_capturing = false;
-
-    if (
-      now - this.component_recovery_ms >= COMPONENT_RECOVERY_TIMEOUT_MS ||
-      Math.abs(d - this.component_recovery_cm) >= COMPONENT_RECOVERY_MAX_CM
-    ) {
-      if (this.steps[this.index].action === Action.HEXAGON) {
-        this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE);
-        return true;
-      }
-      this.component_recovery_active = false;
-      return false;
-    }
-
-    const line =
-      routeIsNarrowLine(o) &&
-      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
-      Math.abs(o.position) <= JUNCTION_CENTER_LIMIT;
-    if (!line || !adjacent) this.component_recovery_line_samples = 0;
-    if (line && adjacent && this.component_recovery_line_samples < LINE_CONFIRM_SAMPLES) {
-      this.component_recovery_line_samples++;
-    }
-    if (this.component_recovery_line_samples < LINE_CONFIRM_SAMPLES) return true;
-
-    this.component_recovery_active = false;
-    this.capture_line_ms = now;
-    this.capture_line_cm = d;
-    this.capture_line_samples = LINE_CONFIRM_SAMPLES;
-    return false;
-  }
-
-  /** Pose-driven regular-hexagon traversal (2026-11-06).
-   *
-   * The ring has one external connection (right vertex V0), so a loop entered
-   * from one side has to leave on the other side.  The table's HEXAGON angle
-   * sign selects the direction (+ = clockwise) and the traversal uses the known
-   * 35 cm edges / 60 deg vertices with odometry + IMU: waiting for the 24 cm
-   * look-ahead bar to find the next vertex cannot work on 35 cm edges, and the
-   * old tangent/branch exit assumption does not hold for this lollipop.
-   * The 8-channel line still centres the car along each edge and confirms the
-   * outgoing line after the exit turn. */
-  private hexagonUpdate(
-    o: GrayObservation,
-    d: number,
-    h: number,
-    now: number,
-    adjacent: boolean,
-    axle_x_cm: number,
-    axle_y_cm: number
-  ): void {
-    const x = this.hexagon;
-    const dir = this.turnTargetRad() >= 0 ? 1 : -1;
-    const h0 = this.entry_heading;
-    const turnAngles = [
-      HEXAGON_ENTRY_TURN_RAD, HEXAGON_TURN_RAD, HEXAGON_TURN_RAD,
-      HEXAGON_TURN_RAD, HEXAGON_TURN_RAD, HEXAGON_TURN_RAD, HEXAGON_ENTRY_TURN_RAD,
-    ];
-    const cumulative: number[] = [];
-    for (let i = 0; i < turnAngles.length; ++i) {
-      cumulative.push((cumulative[i - 1] ?? 0) + turnAngles[i]);
-    }
-    const vertex = (i: number): { x: number; y: number } => {
-      const k = dir > 0 ? (6 - (i % 6)) % 6 : i % 6;
-      const ang = (-k * Math.PI) / 3;
-      return {
-        x: HEXAGON_CENTER_X_CM + HEXAGON_SIDE_CM * Math.cos(ang),
-        y: HEXAGON_CENTER_Y_CM + HEXAGON_SIDE_CM * Math.sin(ang),
-      };
-    };
-    const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
-
-    if (
-      now - x.action_ms >= HEXAGON_ACTION_TIMEOUT_MS ||
-      Math.abs(d - this.entry_cm) >= HEXAGON_ACTION_MAX_CM
-    ) {
-      this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
-      return;
-    }
-    // Direction / over-rotation guards: the polygon FSM bypasses the generic
-    // EXECUTING checks, so it keeps them explicitly.
-    const targetRad = Math.abs(this.turnTargetRad());
-    const netTurn = (h - h0) * dir;
-    if (netTurn < -JUNCTION_WRONG_WAY_RAD) {
-      this.fail(RouteFailure.ROUTE_FAILURE_WRONG_WAY);
-      return;
-    }
-    if (netTurn > targetRad + HEXAGON_OVERANGLE_RAD) {
-      this.fail(RouteFailure.ROUTE_FAILURE_TURN_LIMIT);
-      return;
-    }
-
-    const narrow = routeIsNarrowLine(o);
-    const centered = narrow && Math.abs(o.position) <= JUNCTION_CENTER_LIMIT;
-    // Only a completely blank bar is treated as true line loss inside the ring;
-    // the printed R14 symbol and the vertex joins keep some channel lit.
-    if (o.line_mask !== 0 && adjacent) {
-      x.line_ms = now;
-      x.line_cm = d;
-    }
-
-    // Ring speed plan (2026-11-09): pivots stay at the settle speed; straight
-    // legs run at HEXAGON_LEG_SPEED_CM_S and brake toward the next vertex with
-    // a_safe so each pivot still starts on its tangent point.
-    {
-      const ringStep = this.steps[this.index];
-      const pivot = Math.min(HEXAGON_SPEED_CM_S, JUNCTION_SETTLE_SPEED_CM_S, ringStep.turn_speed);
-      let ringSpeed = pivot;
-      if (x.state === HexagonState.HEXAGON_FOLLOWING && !x.turning) {
-        const leg = Math.min(HEXAGON_LEG_SPEED_CM_S, this.cruiseSpeed());
-        const gap = Math.hypot(x.vertex_x_cm - axle_x_cm, x.vertex_y_cm - axle_y_cm) - HEXAGON_PIVOT_LEAD_CM;
-        ringSpeed = Math.min(leg, Math.sqrt(pivot * pivot + 2 * BRAKING_SAFE_DECEL_CM_S2 * Math.max(0, gap)));
-      }
-      x.speed_cm_s = ringSpeed;
-    }
-
-    if (x.state === HexagonState.HEXAGON_ENTERING) {
-      // The action starts when the 24 cm look-ahead bar reaches V0, so first
-      // drive straight (V0 is ~24 cm ahead of the axle) and only pivot when the
-      // axle is one turn-lead short of the vertex.
-      const rawGap = Math.hypot(axle_x_cm - vertex(0).x, axle_y_cm - vertex(0).y);
-      const entryLead = WHEEL_TRACK_CM * 0.5 * Math.tan(0.5 * turnAngles[0]);
-      if (rawGap > entryLead + 0.6) {
-        x.turning = false;
-        x.use_line = narrow && centered;
-        x.target_heading = h0;
-        if (now - x.action_ms >= HEXAGON_ACTION_TIMEOUT_MS ||
-          Math.abs(d - this.entry_cm) >= HEXAGON_ENTRY_APPROACH_MAX_CM) {
-          this.fail(RouteFailure.ROUTE_FAILURE_ENTRY_SPEED);
-        }
-        return;
-      }
-      x.turning = true;
-      x.turn_index = 0;
-      x.target_heading = h0 + dir * turnAngles[0];
-      x.vertex_x_cm = vertex(1).x;
-      x.vertex_y_cm = vertex(1).y;
-      x.leg_from_x_cm = vertex(0).x;
-      x.leg_from_y_cm = vertex(0).y;
-      x.state = HexagonState.HEXAGON_FOLLOWING;
-      return;
-    }
-
-    if (x.state === HexagonState.HEXAGON_FOLLOWING) {
-      if (x.turning) {
-        x.use_line = false;
-        if (Math.abs(wrap(x.target_heading - h)) <= HEXAGON_TURN_TOL_RAD) {
-          x.turning = false;
-          x.leg_start_cm = d;
-          x.line_seen = true;
-          x.line_ms = now;
-          x.line_cm = d;
-          if (x.turn_index >= turnAngles.length - 1) {
-            // Pose-mode ring exit: the axle is at V0 and already turned onto the
-            // external line, so hand over directly instead of waiting for a
-            // centred grey line whose bar may still be inside the ring.
-            x.state = HexagonState.HEXAGON_DONE;
-            x.use_line = false;
-            this.line_exit_confirmed = true;
-            this.line_exit_heading_rad = h;
-            this.enterClear(d, now);
-            return;
-          } else {
-            const from = vertex(x.turn_index);
-            const v = vertex(x.turn_index + 1);
-            x.leg_from_x_cm = from.x;
-            x.leg_from_y_cm = from.y;
-            x.vertex_x_cm = v.x;
-            x.vertex_y_cm = v.y;
-          }
-        }
-        return;
-      }
-      const nextAngle = Math.abs(turnAngles[x.turn_index + 1]);
-      const lead = WHEEL_TRACK_CM * 0.5 * Math.tan(0.5 * nextAngle);
-      const gap = Math.hypot(x.vertex_x_cm - axle_x_cm, x.vertex_y_cm - axle_y_cm);
-      if (gap <= lead + (Number.isFinite(axle_x_cm) ? 0.6 : 0)) {
-        ++x.turn_index;
-        x.turning = true;
-        x.target_heading = h0 + dir * cumulative[x.turn_index];
-        x.use_line = false;
-        return;
-      }
-      x.use_line = centered || (narrow && Math.abs(o.position) <= JUNCTION_CENTER_LIMIT + 1);
-      // Blind stretch: the 24 cm bar leaves a 35 cm edge long before the axle
-      // reaches the vertex, so bound the leg by the pose cross-track instead of
-      // the 400 ms grey-loss timer.
-      const ldx = x.vertex_x_cm - x.leg_from_x_cm;
-      const ldy = x.vertex_y_cm - x.leg_from_y_cm;
-      const llen = Math.hypot(ldx, ldy);
-      if (llen > 1e-3) {
-        x.cross_cm = (-(axle_x_cm - x.leg_from_x_cm) * ldy +
-          (axle_y_cm - x.leg_from_y_cm) * ldx) / llen;
-      } else {
-        x.cross_cm = 0;
-      }
-      if (Number.isFinite(axle_x_cm) && Math.abs(x.cross_cm) > HEXAGON_LEG_CROSS_MAX_CM) {
-        this.fail(RouteFailure.ROUTE_FAILURE_EXIT_LOST);
-        return;
-      }
-      return;
-    }
-
-    if (x.state === HexagonState.HEXAGON_EXITING) {
-      x.use_line = centered;
-      if (
-        now - x.phase_ms >= HEXAGON_EXIT_TIMEOUT_MS ||
-        Math.abs(d - x.phase_cm) >= HEXAGON_EXIT_MAX_CM
-      ) {
-        this.fail(RouteFailure.ROUTE_FAILURE_EXIT_LOST);
-        return;
-      }
-      if (!centered) {
-        x.center_samples = 0;
-        x.center_pending = false;
-      } else {
-        if (!x.center_pending) {
-          x.center_pending = true;
-          x.center_ms = now;
-          x.center_cm = d;
-        }
-        if (x.center_samples < LINE_CONFIRM_SAMPLES) ++x.center_samples;
-      }
-      if (
-        x.center_samples >= LINE_CONFIRM_SAMPLES &&
-        now - x.center_ms >= HEXAGON_EXIT_CONFIRM_MS &&
-        d - x.center_cm >= HEXAGON_EXIT_CONFIRM_CM
-      ) {
-        x.state = HexagonState.HEXAGON_DONE;
-        this.line_exit_confirmed = true;
-        this.line_exit_heading_rad = h;
-        this.enterClear(d, now);
-      }
-      return;
-    }
-  }
-
-  /* Rolling corner geometry.  The corner waypoint K and the incoming segment
-   * direction u give the arc that is tangent to both legs:
-   *   entry tangent  E = K - R*u
-   *   exit tangent   X = K + R*o      (o = u rotated by +-90 deg, the turn side)
-   *   centre         C = K - R*u + R*o
-   * The axle tracks that circle; the heading target is the circle tangent, so
-   * the loop is a real path-following loop (the target depends on the pose)
-   * and cannot wind up like a pure heading bang-bang pivot. */
-  private cornerArcUpdate(h: number, px: number, py: number, dt: number): void {
-    const dir = this.turnTargetRad() < 0 ? -1 : 1;
-    const R = CORNER_ARC_RADIUS_CM;
-    const track = WHEEL_TRACK_CM;
-    const Kx = this.waypoint_x_cm[this.index];
-    const Ky = this.waypoint_y_cm[this.index];
-    const Px = this.index > 0 ? this.waypoint_x_cm[this.index - 1] : this.start_x_cm;
-    const Py = this.index > 0 ? this.waypoint_y_cm[this.index - 1] : this.start_y_cm;
-    let ux = Kx - Px;
-    let uy = Ky - Py;
-    const len = Math.hypot(ux, uy);
-    if (len > 1e-3) {
-      ux /= len;
-      uy /= len;
-    } else {
-      const w = this.entry_heading - Math.PI / 2;
-      ux = Math.cos(w);
-      uy = Math.sin(w);
-    }
-    // Turn-side normal: rotating u by dir*90 degrees.
-    const ox = dir > 0 ? -uy : uy;
-    const oy = dir > 0 ? ux : -ux;
-    const Cx = Kx - R * ux + R * ox;
-    const Cy = Ky - R * uy + R * oy;
-    const Ex = Kx - R * ux;
-    const Ey = Ky - R * uy;
-    const Xx = Kx + R * ox;
-    const Xy = Ky + R * oy;
-    // Roll-up distance to the entry tangent point along the incoming leg, and
-    // the lateral offset from that leg (a badly-off entry must not arm the arc
-    // geometry blindly).
-    const proj = (Kx - px) * ux + (Ky - py) * uy;
-    this.arc_roll_cm = proj - R;
-    this.arc_lateral_cm = (px - Ex) * ox + (py - Ey) * oy;
-    if (!this.arc_active &&
-      proj <= R + CORNER_ARC_ENTER_TOL_CM &&
-      Math.abs(this.arc_lateral_cm) <= CORNER_ARC_EXIT_TOL_CM * 4.0) {
-      this.arc_active = true;
-      this.arc_last_heading = h;
-      this.arc_yaw_rate_rad_s = 0;
-    }
-    const rx = px - Cx;
-    const ry = py - Cy;
-    const alpha = Math.atan2(ry, rx);
-    const alpha_in = Math.atan2(Ey - Cy, Ex - Cx);
-    this.arc_radius_err_cm = Math.hypot(rx, ry) - R;
-    const dphi = wrapRad(alpha - alpha_in) * dir;
-    this.arc_progress_rad = Math.max(0, Math.min(Math.PI / 2, dphi));
-    const segHeading = Math.atan2(uy, ux) + Math.PI / 2;
-    this.arc_desired_heading_rad = this.arc_active
-      ? alpha + dir * (Math.PI / 2) + Math.PI / 2
-      : segHeading;
-    const v = CORNER_ARC_SPEED_CM_S;
-    this.arc_outer_cm_s = this.arc_active ? v * (1 + track / (2 * R)) : v;
-    const diffTarget = this.arc_active ? (v * track) / (2 * R) : 0;
-    const step = CORNER_ARC_DIFF_SLEW_CM_S2 * dt;
-    if (diffTarget > this.arc_diff_slew_cm_s) {
-      this.arc_diff_slew_cm_s = Math.min(diffTarget, this.arc_diff_slew_cm_s + step);
-    } else {
-      this.arc_diff_slew_cm_s = Math.max(diffTarget, this.arc_diff_slew_cm_s - step);
-    }
-    this.arc_diff_cm_s = this.arc_diff_slew_cm_s;
-    const target = Math.abs(this.turnTargetRad());
-    // Exit contract in the outgoing leg's frame (o = along, u = across, since u
-    // and o are perpendicular for a right angle): the axle must have reached the
-    // exit tangent point, sit on the outgoing wire, and point along the outgoing
-    // leg.  The heading test is absolute (not "turned target radians since the
-    // action began") because the entry heading itself carries a couple of
-    // degrees from the previous corner.
-    const along = (px - Kx) * ox + (py - Ky) * oy;
-    const across = (px - Kx) * ux + (py - Ky) * uy;
-    this.arc_along_cm = along;
-    this.arc_across_cm = across;
-    const outHeading = Math.atan2(oy, ox) + Math.PI / 2;
-    const headingErr = wrapRad(h - outHeading);
-    this.arc_heading_err_rad = headingErr;
-    // Measured yaw rate: the arc releases its differential at the hand-off and
-    // the car keeps rotating while the wheels unwind, so the hand-off must lead
-    // the target heading by that pending rotation.
-    if (dt > 0) {
-      const raw = wrapRad(h - this.arc_last_heading) / dt;
-      const a = dt / (JUNCTION_YAW_FILTER_TAU_S + dt);
-      this.arc_yaw_rate_rad_s += a * (raw - this.arc_yaw_rate_rad_s);
-    }
-    this.arc_last_heading = h;
-    this.arc_exit_lead_rad = this.arc_yaw_rate_rad_s * CORNER_ARC_EXIT_LEAD_S;
-    const predicted = wrapRad(headingErr + this.arc_exit_lead_rad);
-    if (this.arc_active &&
-      Math.abs(predicted) <= CORNER_ARC_EXIT_ANGLE_RAD &&
-      along >= R - CORNER_ARC_EXIT_ALONG_TOL_CM &&
-      Math.abs(across) <= CORNER_ARC_EXIT_TOL_CM) {
-      this.corner_arc_complete = true;
-    }
-    void target;
+    return this.junctions_seen + (next ? 1 : 0) >= s.junction_count;
   }
 
   public recoverNavigation(d: number, h: number, now: number): boolean {
-    if (this.state !== RouteState.ROUTE_FAILED) return false;
-    switch (this.failure) {
-      case RouteFailure.ROUTE_FAILURE_CONFIRM_TIMEOUT:
-      case RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT:
-      case RouteFailure.ROUTE_FAILURE_TURN_LIMIT:
-      case RouteFailure.ROUTE_FAILURE_WRONG_WAY:
-      case RouteFailure.ROUTE_FAILURE_SEARCH:
-      case RouteFailure.ROUTE_FAILURE_WINDOW:
-      case RouteFailure.ROUTE_FAILURE_ENTRY_SPEED:
-        break;
-      default:
-        return false;
+    if (
+      this.state !== RouteState.ROUTE_FAILED ||
+      this.index >= this.count ||
+      !Number.isFinite(d) ||
+      !Number.isFinite(h) ||
+      this.failure === RouteFailure.ROUTE_FAILURE_INVALID ||
+      this.failure === RouteFailure.ROUTE_FAILURE_WRONG_WAY ||
+      this.failure === RouteFailure.ROUTE_FAILURE_TURN_LIMIT ||
+      this.failure === RouteFailure.ROUTE_FAILURE_EXIT_LOST ||
+      this.failure === RouteFailure.ROUTE_FAILURE_CLEAR_LINE_LOST ||
+      this.failure === RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE
+    ) {
+      return false;
     }
-    this.short_link_tracking = this.short_link_active = this.turn_approaching = false;
-    this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
-    this.bar_hold_clear_count = 0;
     this.navigation_warning = this.failure;
-    this.navigation_recoveries++;
+    if (this.navigation_recoveries < UINT32_MAX) ++this.navigation_recoveries;
     this.failure = RouteFailure.ROUTE_FAILURE_NONE;
     this.resetEvidence(now);
     this.state = RouteState.ROUTE_RECOVERING;
@@ -1510,6 +1468,175 @@ export class RoutePlannerModel {
     this.capture_line_ms = now;
     this.capture_line_cm = d;
     return true;
+  }
+
+  private cornerArcUpdate(
+    d: number,
+    h: number,
+    px: number,
+    py: number,
+    dt: number
+  ): void {
+    const dir = this.turnTargetRad() < 0.0 ? -1.0 : 1.0;
+    const target = Math.abs(this.turnTargetRad());
+    const R = CORNER_ARC_RADIUS_CM;
+    const track = WHEEL_TRACK_CM;
+    const v = Math.min(this.steps[this.index].turn_speed, WHEEL_TARGET_MAX_CM_S);
+    const tan_len = R * Math.tan(0.5 * Math.min(target, 2.6));
+    const h0 = this.arc_base_heading_rad;
+    const wh0 = h0 + this.start_heading_rad;
+    const ux = Math.cos(wh0);
+    const uy = Math.sin(wh0);
+    const nx = dir > 0.0 ? -uy : uy;
+    const ny = dir > 0.0 ? ux : -ux;
+    const use_2d = this.pose_valid && this.arc_anchor_valid;
+    let Kx = 0.0;
+    let Ky = 0.0;
+    let Cx = 0.0;
+    let Cy = 0.0;
+    let Ex = 0.0;
+    let Ey = 0.0;
+    let proj = 0.0;
+    if (use_2d) {
+      Kx = this.arc_anchor_x_cm;
+      Ky = this.arc_anchor_y_cm;
+      if (this.arc_entry_override) {
+        Ex = this.arc_entry_x_cm;
+        Ey = this.arc_entry_y_cm;
+      } else {
+        Ex = Kx - tan_len * ux;
+        Ey = Ky - tan_len * uy;
+      }
+      Cx = Ex + R * nx;
+      Cy = Ey + R * ny;
+      proj = (Kx - px) * ux + (Ky - py) * uy;
+      this.arc_lateral_cm = (px - Ex) * nx + (py - Ey) * ny;
+    } else {
+      proj = this.arc_corner_cm - d;
+      this.arc_lateral_cm = 0.0;
+    }
+    this.arc_roll_cm = proj - tan_len;
+    const enter_tol = Math.min(
+      0.5 * target * R,
+      Math.max(CORNER_ARC_ENTER_TOL_CM, v * CORNER_ARC_ENTRY_LEAD_S)
+    );
+    if (
+      !this.arc_active &&
+      this.arc_roll_cm <= enter_tol &&
+      (!use_2d || Math.abs(this.arc_lateral_cm) <= CORNER_ARC_EXIT_TOL_CM * 4.0)
+    ) {
+      this.arc_active = true;
+      this.arc_start_cm = d;
+      this.arc_last_heading = h;
+      this.arc_yaw_rate_rad_s = 0.0;
+      this.arc_progress_rad = 0.0;
+      this.arc_entry_lead_rad = Math.min(
+        0.5 * target,
+        Math.max(0.0, this.arc_roll_cm) / R
+      );
+    }
+    const s_arc = this.arc_active ? Math.max(0.0, d - this.arc_start_cm) : 0.0;
+    if (use_2d) {
+      const rx = px - Cx;
+      const ry = py - Cy;
+      const alpha = Math.atan2(ry, rx);
+      const alpha_in = Math.atan2(Ey - Cy, Ex - Cx);
+      this.arc_radius_err_cm = Math.hypot(rx, ry) - R;
+      let dphi = fastWrapRad(alpha - alpha_in) * dir;
+      if (dphi < -0.5 && this.arc_progress_rad > 0.5 * target) {
+        dphi += 6.2831853;
+      }
+      const phi_geom = dphi < 0.0 ? 0.0 : dphi > target ? target : dphi;
+      const phi_s = this.arc_active ? Math.min(target, s_arc / R) : 0.0;
+      let raw_prog: number;
+      if (!this.arc_active) {
+        raw_prog = 0.0;
+      } else if (dphi < 0.0) {
+        const pre_cap =
+          this.arc_entry_lead_rad > 0.0 ? this.arc_entry_lead_rad : target;
+        raw_prog = Math.min(pre_cap, phi_s);
+      } else {
+        raw_prog = Math.min(target, phi_geom + this.arc_entry_lead_rad);
+      }
+      this.arc_progress_rad = this.arc_active
+        ? Math.max(this.arc_progress_rad, raw_prog)
+        : 0.0;
+      const out_w = wh0 + dir * target;
+      const ox = Math.cos(out_w);
+      const oy = Math.sin(out_w);
+      this.arc_along_cm = (px - Kx) * ox + (py - Ky) * oy;
+      this.arc_across_cm = (px - Kx) * -oy + (py - Ky) * ox;
+    } else {
+      this.arc_radius_err_cm = 0.0;
+      this.arc_progress_rad = this.arc_active ? Math.min(target, s_arc / R) : 0.0;
+      this.arc_along_cm = tan_len;
+      this.arc_across_cm = 0.0;
+    }
+    const arc_turn = (h - h0) * dir;
+    const settle_rad = routeCornerArcSettleRad(target, v);
+    this.arc_settle_rad = settle_rad;
+    const rem_rad = Math.max(
+      0.0,
+      target - Math.max(this.arc_progress_rad, arc_turn)
+    );
+    let radial_trim = 0.0;
+    if (use_2d && this.arc_active) {
+      const out_err = -dir * this.arc_across_cm;
+      let rad_cmd = CORNER_ARC_RADIAL_KP * this.arc_radius_err_cm;
+      if (this.arc_progress_rad >= 0.45 * target && out_err > 0.0) {
+        rad_cmd = Math.max(rad_cmd, 0.16 * out_err);
+      }
+      radial_trim = clampSym(rad_cmd, CORNER_ARC_RADIAL_MAX_RAD);
+      if (
+        rem_rad < settle_rad &&
+        this.arc_radius_err_cm <= 1.5 &&
+        out_err <= 1.0
+      ) {
+        radial_trim *= rem_rad / settle_rad;
+      }
+    }
+    this.arc_desired_heading_rad = this.arc_active
+      ? h0 + dir * (this.arc_progress_rad + radial_trim)
+      : h0;
+    this.arc_outer_cm_s = this.arc_active
+      ? v * (1.0 + track / (2.0 * R))
+      : v;
+    const diff_target = this.arc_active ? (v * track) / (2.0 * R) : 0.0;
+    const step = CORNER_ARC_DIFF_SLEW_CM_S2 * dt;
+    this.arc_diff_slew_cm_s =
+      diff_target > this.arc_diff_slew_cm_s
+        ? Math.min(diff_target, this.arc_diff_slew_cm_s + step)
+        : Math.max(diff_target, this.arc_diff_slew_cm_s - step);
+    this.arc_diff_cm_s = this.arc_diff_slew_cm_s;
+    this.arc_heading_err_rad = fastWrapRad(h - (h0 + dir * target));
+    if (dt > 0.0) {
+      const raw = fastWrapRad(h - this.arc_last_heading) / dt;
+      this.arc_yaw_rate_rad_s +=
+        (dt / (JUNCTION_YAW_FILTER_TAU_S + dt)) *
+        (raw - this.arc_yaw_rate_rad_s);
+    }
+    this.arc_last_heading = h;
+    const actual_turn = (h - this.entry_heading) * dir;
+    if (
+      this.arc_active &&
+      s_arc >= CORNER_ARC_MIN_PROGRESS_RATIO * R * target &&
+      arc_turn >= target - CORNER_ARC_EXIT_TOL_RAD &&
+      actual_turn >=
+        target - POST_TURN_ALIGNED_HEADING_RAD - CORNER_ARC_EXIT_TOL_RAD
+    ) {
+      this.corner_arc_complete = true;
+    }
+  }
+
+  public updatePose(
+    o: GrayObservation,
+    d: number,
+    h: number,
+    now: number,
+    axle_x_cm = NaN,
+    axle_y_cm = NaN
+  ): void {
+    this.update(o, d, h, now, axle_x_cm, axle_y_cm);
   }
 
   public update(
@@ -1527,7 +1654,6 @@ export class RoutePlannerModel {
     ) {
       return;
     }
-
     if (
       !this.valid ||
       this.index >= this.count ||
@@ -1540,85 +1666,32 @@ export class RoutePlannerModel {
       return;
     }
 
-    // Pose mode needs both the caller's axle pose and the waypoint chain that
-    // init() derives from the table; hand-built test planners stay on the grey
-    // contract.
-    this.pose_mode = Number.isFinite(axle_x_cm) && Number.isFinite(axle_y_cm) &&
-      this.pose_enabled && this.count > 0 && this.waypoint_x_cm.length === this.count;
-    if (this.pose_mode && this.waypoint_x_cm.length === this.count) {
-      const wh0 = h - Math.PI / 2;
-      const sx0 = axle_x_cm + GRAY_FORWARD_OFFSET_CM * Math.cos(wh0);
-      const sy0 = axle_y_cm + GRAY_FORWARD_OFFSET_CM * Math.sin(wh0);
-      this.pose_gap_bar_cm = Math.hypot(
-        sx0 - this.waypoint_x_cm[this.index],
-        sy0 - this.waypoint_y_cm[this.index]
-      );
-      this.pose_bearing_rad =
-        Math.atan2(this.waypoint_y_cm[this.index] - axle_y_cm,
-          this.waypoint_x_cm[this.index] - axle_x_cm) + Math.PI / 2;
-      const px = this.index > 0 ? this.waypoint_x_cm[this.index - 1] : this.start_x_cm;
-      const py = this.index > 0 ? this.waypoint_y_cm[this.index - 1] : this.start_y_cm;
-      const dx = this.waypoint_x_cm[this.index] - px;
-      const dy = this.waypoint_y_cm[this.index] - py;
-      const len = Math.hypot(dx, dy);
-      if (len > 1e-3) {
-        // right-of-travel unit vector = (-dy, dx)/len (x east, y south)
-        this.pose_cross_cm =
-          (-(axle_x_cm - px) * dy + (axle_y_cm - py) * dx) / len;
-        // The bar sits 24 cm ahead; a heading error shifts its lateral offset.
-        const segH = Math.atan2(dy, dx);
-        const worldH = h - Math.PI / 2;
-        this.pose_cross_bar_cm =
-          this.pose_cross_cm + GRAY_FORWARD_OFFSET_CM * Math.sin(worldH - segH);
-        this.pose_seg_heading_rad = segH + Math.PI / 2;
-        this.pose_cross_valid = true;
-      } else {
-        // Degenerate (zero-length) row: there is no segment line, so hold the
-        // row's entry heading instead of bearing back to the corner behind us.
-        this.pose_cross_valid = false;
-        this.pose_cross_cm = 0;
-        this.pose_bearing_rad = this.entry_heading;
-        this.pose_seg_heading_rad = this.entry_heading;
-      }
-    } else {
-      this.pose_gap_bar_cm = Infinity;
-    }
+    this.pose_valid =
+      this.pose_enabled &&
+      Number.isFinite(axle_x_cm) &&
+      Number.isFinite(axle_y_cm) &&
+      this.count > 0 &&
+      this.count <= ROUTE_MAX_STEPS;
+    this.pose_mode = this.pose_valid;
+    this.pose_axle_x_cm = axle_x_cm;
+    this.pose_axle_y_cm = axle_y_cm;
+
     const s = this.steps[this.index];
     this.updateBarHold(o, d, h, now);
-    if ((this.state as RouteState) === RouteState.ROUTE_FAILED) return;
-    if (this.short_link_tracking) {
-      const ds = d - this.short_link_last_cm, dh = h - this.short_link_last_heading;
-      const half = 0.5 * dh;
-      const chord = Math.abs(half) < 0.0001 ? 1 : Math.sin(half) / half;
-      const angle = 0.5 * (h + this.short_link_last_heading) - this.short_link_heading;
-      this.short_link_forward_cm += ds * chord * Math.cos(angle);
-      this.short_link_lateral_cm += ds * chord * Math.sin(angle);
-      this.short_link_last_cm = d; this.short_link_last_heading = h;
-      if (this.short_link_active) {
-        if (now - this.short_link_ms >= SHORT_LINK_TIMEOUT_MS || now - this.last_sample_ms > CONTROL_MAX_INTERVAL_MS ||
-          Math.abs(this.short_link_lateral_cm) > SHORT_LINK_MAX_LATERAL_CM ||
-          Math.abs(h - this.short_link_heading) > SHORT_LINK_MAX_HEADING_RAD ||
-          ds < -0.01 || this.short_link_forward_cm > shortLinkLength(s) + 2) {
-          this.short_link_tracking = this.short_link_active = false;
-          this.fail(RouteFailure.ROUTE_FAILURE_EXIT_RECAPTURE); return;
-        }
-        const remaining = shortLinkLength(s) - this.short_link_pivot_lead_cm - this.short_link_forward_cm;
-        this.turn_approach_origin_cm = d - (this.rowTurnApproachCm() - remaining);
-      }
-    }
+
+    const adjacent = ((now - this.last_sample_ms) >>> 0) <= CONTROL_MAX_INTERVAL_MS;
+    this.last_sample_ms = now;
+
     if (this.state === RouteState.ROUTE_RECOVERING) {
       if (
-        now - this.capture_line_ms >= NAVIGATION_RECOVERY_MS ||
+        ((now - this.capture_line_ms) >>> 0) >= NAVIGATION_RECOVERY_MS ||
         Math.abs(d - this.capture_line_cm) >= NAVIGATION_RECOVERY_CM
       ) {
         this.fail(RouteFailure.ROUTE_FAILURE_EXIT_LOST);
         return;
       }
       const narrow = routeIsNarrowLine(o);
-      const continuous = now - this.last_sample_ms <= CONTROL_MAX_INTERVAL_MS;
-      this.last_sample_ms = now;
-
-      if (!narrow || !continuous) {
+      if (!narrow || !adjacent) {
         this.exit_count = 0;
         this.exit_candidate_pending = false;
       }
@@ -1627,26 +1700,22 @@ export class RoutePlannerModel {
         this.exit_candidate_ms = now;
         this.exit_candidate_cm = d;
       }
-      if (narrow && this.exit_count < LINE_CONFIRM_SAMPLES) this.exit_count++;
+      if (narrow && this.exit_count < LINE_CONFIRM_SAMPLES) ++this.exit_count;
       if (narrow && this.exit_count >= LINE_CONFIRM_SAMPLES) {
         this.capture_line_ms = now;
         this.capture_line_cm = d;
       }
       if (
         this.exit_count >= LINE_CONFIRM_SAMPLES &&
-        now - this.exit_candidate_ms >= JUNCTION_COUNT_CLEAR_MS &&
+        ((now - this.exit_candidate_ms) >>> 0) >= JUNCTION_COUNT_CLEAR_MS &&
         d - this.exit_candidate_cm >= JUNCTION_COUNT_CLEAR_CM
       ) {
         this.passing_junction = false;
         this.state = RouteState.ROUTE_FOLLOW;
         this.resetEvidence(now);
-        return;
       }
       return;
     }
-
-    const adjacent = now - this.last_sample_ms <= CONTROL_MAX_INTERVAL_MS;
-    this.last_sample_ms = now;
 
     if (
       this.state === RouteState.ROUTE_FOLLOW ||
@@ -1656,28 +1725,43 @@ export class RoutePlannerModel {
       this.refreshDistance(d, now);
     }
 
-    if (this.state === RouteState.ROUTE_FOLLOW || this.state === RouteState.ROUTE_CANDIDATE) {
+    if (
+      this.state === RouteState.ROUTE_FOLLOW ||
+      this.state === RouteState.ROUTE_CANDIDATE
+    ) {
       const narrow = routeIsNarrowLine(o);
       const center = narrow && Math.abs(o.position) <= JUNCTION_CENTER_LIMIT;
-      if (this.post_turn_slow && narrow && center && adjacent) {
-        if (++this.post_turn_samples >= LINE_CONFIRM_SAMPLES) this.post_turn_slow = false;
-      } else if (this.post_turn_slow && (!narrow || !center)) {
-        this.post_turn_samples = 0;
+      if (this.post_turn_slow) {
+        if (
+          this.state === RouteState.ROUTE_FOLLOW &&
+          this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_NONE
+        ) {
+          const ref_h = this.line_exit_heading_rad;
+          if (adjacent && postTurnSampleOk(o, h, ref_h)) {
+            if (++this.post_turn_samples >= LINE_CONFIRM_SAMPLES) {
+              this.post_turn_slow = false;
+              this.arc_just_exited = false;
+            }
+          } else {
+            this.post_turn_samples = 0;
+          }
+        } else {
+          this.post_turn_samples = 0;
+        }
       }
-
       if (
         adjacent &&
         narrow &&
         o.white_count <= JUNCTION_EDGE_MAX_WIDTH &&
         !center &&
         this.previous_line_valid &&
-        (this.previous_line_mask & o.line_mask) &&
-        Math.abs(o.position - this.previous_line_position) <= JUNCTION_SMOOTH_POSITION_STEP &&
+        (this.previous_line_mask & o.line_mask) !== 0 &&
+        Math.abs(o.position - this.previous_line_position) <=
+          JUNCTION_SMOOTH_POSITION_STEP &&
         Math.abs(o.position) > Math.abs(this.previous_line_position)
       ) {
-        this.smooth_edge_sides |= o.position < 0 ? 1 : 2;
+        this.smooth_edge_sides |= o.position < 0.0 ? 1 : 2;
       }
-
       this.previous_line_valid =
         adjacent && narrow && o.white_count <= JUNCTION_EDGE_MAX_WIDTH;
       this.previous_line_mask = o.line_mask;
@@ -1685,7 +1769,9 @@ export class RoutePlannerModel {
 
       if (center) {
         if (!adjacent) this.approach_center_count = 0;
-        if (this.approach_center_count < LINE_CONFIRM_SAMPLES) this.approach_center_count++;
+        if (this.approach_center_count < LINE_CONFIRM_SAMPLES) {
+          ++this.approach_center_count;
+        }
         if (this.approach_center_count >= LINE_CONFIRM_SAMPLES) {
           this.have_approach_center = true;
           this.approach_center_ms = now;
@@ -1698,22 +1784,84 @@ export class RoutePlannerModel {
 
       const recent_center =
         this.have_approach_center &&
-        now - this.approach_center_ms < JUNCTION_CENTER_MEMORY_MS &&
+        ((now - this.approach_center_ms) >>> 0) < JUNCTION_CENTER_MEMORY_MS &&
         d >= this.approach_center_cm &&
         d - this.approach_center_cm <= JUNCTION_CENTER_MEMORY_CM;
+      let history =
+        (this.state === RouteState.ROUTE_CANDIDATE && d >= this.entry_cm) ||
+        recent_center ||
+        o.line_mask === 0xff ||
+        (this.targetReady(d, true) &&
+          o.region_count === 1 &&
+          o.white_count >= 5 &&
+          (o.line_mask & 0x18) !== 0);
+      if (
+        ((this.index > 0 &&
+          this.steps[this.index - 1].action === Action.HEXAGON) ||
+          s.action === Action.HEXAGON) &&
+        this.targetReady(d, true) &&
+        o.white_count >= 4
+      ) {
+        history = true;
+        this.smooth_edge_sides = 0;
+      }
 
-      const history = (this.state === RouteState.ROUTE_CANDIDATE && d >= this.entry_cm) || recent_center;
-      const { kind, sides } = junctionShape(o);
-      // A gradually shifting single line can still include a center channel
-      // (e.g. 0x38 -> 0x30 -> 0x70). Keep its same-side suppression when
-      // classified CENTER_BRANCH; an abrupt or separated branch stays eligible.
+      let { kind, sides } = junctionShape(o);
+      const fork_ready =
+        routeActionIsFork(s.action) && this.targetReady(d, true);
+      const bend_angle =
+        s.action === Action.CUSTOM_TURN ? Math.abs(s.angle_deg) : 0.0;
+      const bend_gate =
+        s.action === Action.CUSTOM_TURN &&
+        s.segment_length_cm > 0.0 &&
+        bend_angle >= 15.0 &&
+        bend_angle <= 60.0 &&
+        this.targetReady(d, true);
+      const bend_deflected =
+        bend_gate &&
+        o.kind === GrayKind.GRAY_VALID &&
+        o.region_count === 1 &&
+        o.white_count >= 1 &&
+        ((s.angle_deg > 0.0 &&
+          o.position >= 3.0 &&
+          (o.line_mask & 0x07) === 0) ||
+          (s.angle_deg < 0.0 &&
+            o.position <= -3.0 &&
+            (o.line_mask & 0xe0) === 0));
+      if (
+        bend_deflected &&
+        d - this.origin_cm >= s.segment_length_cm - GRAY_FORWARD_OFFSET_CM
+      ) {
+        history = true;
+      }
+      if (fork_ready && kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE) {
+        if (o.region_count === 2 && o.white_count >= 2) {
+          kind = JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED;
+          sides = 3;
+        } else if (o.region_count === 1 && o.white_count >= 3) {
+          kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+          sides =
+            ((o.line_mask & 0x0f) ? 1 : 0) | ((o.line_mask & 0xf0) ? 2 : 0);
+          if (!sides) sides = 3;
+        }
+      } else if (
+        bend_deflected &&
+        kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE
+      ) {
+        kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+        sides = s.angle_deg > 0.0 ? 2 : 1;
+      }
+
       const smooth =
+        !(fork_ready || bend_gate) &&
         (kind === JunctionEvidence.JUNCTION_EVIDENCE_EDGE ||
           (kind === JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH &&
             o.white_count <= JUNCTION_EDGE_MAX_WIDTH)) &&
         (sides & this.smooth_edge_sides) !== 0;
-      const shape = history && kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE && !smooth;
-
+      const shape =
+        history &&
+        kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE &&
+        !smooth;
       if (!shape || !adjacent) {
         this.candidate_reject = !adjacent
           ? JunctionReject.JUNCTION_REJECT_SAMPLE_GAP
@@ -1722,9 +1870,8 @@ export class RoutePlannerModel {
           : !history
           ? JunctionReject.JUNCTION_REJECT_HISTORY
           : JunctionReject.JUNCTION_REJECT_SHAPE;
-
-        if (smooth) this.smooth_edge_rejections++;
         this.unbindBarHold();
+        if (smooth) ++this.smooth_edge_rejections;
         this.candidate_count = 0;
         this.candidate_separated = false;
         this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
@@ -1734,10 +1881,12 @@ export class RoutePlannerModel {
       }
 
       this.candidate_reject = JunctionReject.JUNCTION_REJECT_NONE;
-
-      if (this.state === RouteState.ROUTE_CANDIDATE && !(this.candidate_sides & sides)) {
+      if (
+        this.state === RouteState.ROUTE_CANDIDATE &&
+        (this.candidate_sides & sides) === 0
+      ) {
         this.unbindBarHold();
-        this.candidate_restarts++;
+        ++this.candidate_restarts;
         this.candidate_reject = JunctionReject.JUNCTION_REJECT_SIDE_CHANGE;
         this.candidate_count = 0;
         this.candidate_separated = false;
@@ -1748,8 +1897,8 @@ export class RoutePlannerModel {
       }
 
       const same_sides =
-        this.state === RouteState.ROUTE_CANDIDATE && this.candidate_sides === sides;
-
+        this.state === RouteState.ROUTE_CANDIDATE &&
+        this.candidate_sides === sides;
       if (this.state === RouteState.ROUTE_FOLLOW) {
         this.state = RouteState.ROUTE_CANDIDATE;
         this.phase_ms = now;
@@ -1765,7 +1914,7 @@ export class RoutePlannerModel {
         }
       }
 
-      if (now - this.phase_ms >= JUNCTION_CONFIRM_TIMEOUT_MS) {
+      if (((now - this.phase_ms) >>> 0) >= JUNCTION_CONFIRM_TIMEOUT_MS) {
         this.fail(RouteFailure.ROUTE_FAILURE_CONFIRM_TIMEOUT);
         return;
       }
@@ -1774,175 +1923,126 @@ export class RoutePlannerModel {
         this.candidate_kind !== JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH &&
         !this.candidate_separated;
       const early =
-        same_sides &&
-        this.candidate_kind === JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH &&
-        this.targetReady(d, true) &&
-        ((s.action === Action.LEFT && sides === 1) || (s.action === Action.RIGHT && sides === 2));
-
+        fork_ready ||
+        bend_gate ||
+        (same_sides &&
+          this.candidate_kind ===
+            JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH &&
+          this.targetReady(d, true) &&
+          ((s.action === Action.LEFT && sides === 1) ||
+            (s.action === Action.RIGHT && sides === 2)));
       const samples = early
         ? JUNCTION_EARLY_CONFIRM_SAMPLES
         : weak
         ? JUNCTION_EDGE_CONFIRM_SAMPLES
         : JUNCTION_CONFIRM_SAMPLES;
-
       const distance = early
         ? JUNCTION_EARLY_CONFIRM_CM
         : weak
         ? JUNCTION_EDGE_CONFIRM_CM
         : JUNCTION_CONFIRM_DISTANCE_CM;
-
-      if (this.candidate_count < samples) this.candidate_count++;
+      if (this.candidate_count < samples) ++this.candidate_count;
       if (this.candidate_count < samples || d - this.entry_cm < distance) return;
 
       this.last_confirmed_kind = this.candidate_kind;
-      this.junctions_seen++;
-      this.passing_junction = !this.targetReady(d, false) && !this.barMarksCorner();
+      if (this.junctions_seen < UINT16_MAX) ++this.junctions_seen;
+      this.passing_junction =
+        !this.targetReady(d, false) && !this.barMarksCorner();
       if (this.passing_junction) {
         this.unbindBarHold();
-      } else if (this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PENDING &&
-        this.bar_hold_index === this.index) {
+      } else if (
+        this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PENDING &&
+        this.bar_hold_index === this.index
+      ) {
         this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_TARGET;
-      } else if (this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_TARGET) {
+      } else if (
+        this.bar_hold_state !== RouteBarHoldState.ROUTE_BAR_HOLD_TARGET
+      ) {
         this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
       }
       this.search_pending = false;
-
       if (this.passing_junction) {
         this.beginAction(d, h, now);
         this.enterClear(d, now);
         return;
       }
-
-      if (this.currentAction() !== Action.STRAIGHT && !this.entrySpeedReady()) {
+      this.arc_confirm_valid = true;
+      this.arc_confirm_cm = d;
+      this.arc_confirm_heading_rad = h;
+      this.arc_confirm_x_cm = axle_x_cm;
+      this.arc_confirm_y_cm = axle_y_cm;
+      const eff = this.currentAction();
+      if (
+        eff !== Action.STRAIGHT &&
+        !routeActionIsFork(eff) &&
+        !this.entrySpeedReady()
+      ) {
         this.state = RouteState.ROUTE_BRAKING;
         this.phase_ms = now;
         this.entry_cm = d;
         this.entry_heading = h;
         return;
       }
-
       this.acceptTarget(d, h, now);
       return;
     }
 
     if (this.state === RouteState.ROUTE_BRAKING) {
       if (
-        now - this.phase_ms >= JUNCTION_ENTRY_BRAKE_TIMEOUT_MS ||
+        ((now - this.phase_ms) >>> 0) >= JUNCTION_ENTRY_BRAKE_TIMEOUT_MS ||
         Math.abs(d - this.entry_cm) > JUNCTION_ENTRY_BRAKE_MAX_CM ||
         Math.abs(h - this.entry_heading) > JUNCTION_WRONG_WAY_RAD
       ) {
         this.fail(RouteFailure.ROUTE_FAILURE_ENTRY_SPEED);
         return;
       }
-      // Pose mode: at the bottom-right corner the bar is already off the board,
-      // so a blank reading cannot abort the entry; the pose trigger is the node.
-      if (!this.short_link_active && !this.pose_mode && o.line_mask === 0 &&
-        now - this.phase_ms >= INTERFERENCE_TIMEOUT_MS) {
-        this.fail(RouteFailure.ROUTE_FAILURE_ENTRY_SPEED); return;
-      }
-      if (this.entrySpeedReady() && (o.line_mask !== 0 || this.short_link_active || this.pose_mode)) {
-        if (this.short_link_active) {
-          this.state = RouteState.ROUTE_EXECUTING; this.phase_ms = now; this.entry_cm = d;
-          this.turn_approaching = false; this.resetEvidence(now);
-          this.startShortLinkTracking(d, h, now); return;
-        }
+      if (
+        this.entrySpeedReady() &&
+        (o.line_mask !== 0 || this.pose_mode)
+      ) {
         this.acceptTarget(d, h, now);
       }
       return;
     }
 
-    if (s.action === Action.HEXAGON && !this.passing_junction && this.state === RouteState.ROUTE_EXECUTING) {
-      this.hexagonUpdate(o, d, h, now, adjacent, axle_x_cm, axle_y_cm);
+    if (
+      s.action === Action.HEXAGON &&
+      !this.passing_junction &&
+      this.state === RouteState.ROUTE_EXECUTING
+    ) {
+      this.hexagonUpdate(o, d, h, now, adjacent);
       return;
     }
 
     if (this.state === RouteState.ROUTE_EXECUTING && this.turn_approaching) {
-      if (now - this.phase_ms >= JUNCTION_APPROACH_TIMEOUT_MS) {
-        this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT); return;
+      if (((now - this.phase_ms) >>> 0) >= JUNCTION_APPROACH_TIMEOUT_MS) {
+        this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
+        return;
       }
-      // Explicit row distances count from grey confirmation, including braking.
-      // Zero-valued rows retain the legacy front-bar/axle approach.
       if (d - this.turn_approach_origin_cm < this.turn_approach_cm) return;
-      if (this.short_link_active && !this.entrySpeedReady()) {
-        this.state = RouteState.ROUTE_BRAKING; this.phase_ms = now; this.entry_cm = d; return;
-      }
       this.turn_approaching = false;
       this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
-      // Approach wheel inertia is part of this action's accumulated yaw.
       this.phase_ms = now;
       this.entry_cm = d;
       this.resetEvidence(now);
-      this.startShortLinkTracking(d, h, now);
     }
+
     const action = this.currentAction();
-    // Angle convention: clockwise positive, so the direction comes from the
-    // configured angle (a negative CUSTOM_TURN is a left turn).
-    const sign = this.turnTargetRad() < 0 ? -1 : 1;
+    const is_fork = routeActionIsFork(action);
+    const is_turn = action !== Action.STRAIGHT && !is_fork;
+    const sign = this.turnTargetRad() < 0.0 ? -1.0 : 1.0;
     const turn = (h - this.entry_heading) * sign;
     const target = Math.abs(this.turnTargetRad());
-
-    // Pose exit (2026-11-06): a short leg's outgoing line can run out under the
-    // 24 cm look-ahead bar a few cm after the pivot, so the grey-only contract
-    // would time out.  When the axle has reached the pivot angle at the known
-    // corner, hand over to the next row immediately.
-    /* Firmware working tree (2026-11-10): the pose hand-off is a one-shot
-     * EXECUTING transition. Re-entering from CLEARING refreshed its deadline
-     * and moved the next segment origin every frame while the axle stayed
-     * inside the corner exit radius. */
-    const pose_available = this.state === RouteState.ROUTE_EXECUTING &&
-      this.pose_mode &&
-      action !== Action.STRAIGHT &&
-      !this.passing_junction &&
-      !this.turn_exit_search &&
-      Number.isFinite(axle_x_cm) &&
-      Number.isFinite(axle_y_cm) &&
-      this.waypoint_x_cm.length === this.count;
-    const arc_row = pose_available && this.usesCornerArc();
-    if (arc_row && this.state === RouteState.ROUTE_EXECUTING) {
-      const arc_dt = Math.max(0.001, Math.min(0.020, (now - this.last_arc_ms) / 1000));
-      this.cornerArcUpdate(h, axle_x_cm, axle_y_cm, arc_dt);
-      this.last_arc_ms = now;
-    }
-    if (pose_available) {
-      if (arc_row) {
-        // Rolling corner: leave on the arc's own tangent, not on the legacy
-        // "within 14 cm of the corner" hand-off, which fires ~7 degrees early.
-        // Only in EXECUTING: once CLEARING starts the exit flag stays set, and
-        // re-entering CLEARING every frame would freeze its clear timer.
-        if (this.state === RouteState.ROUTE_EXECUTING && this.corner_arc_complete) {
-          this.line_exit_confirmed = true;
-          this.line_exit_heading_rad = h;
-          this.arc_just_exited = true;
-          this.enterClear(d, now);
-          return;
-        }
-      } else {
-        const gap = Math.hypot(axle_x_cm - this.waypoint_x_cm[this.index], axle_y_cm - this.waypoint_y_cm[this.index]);
-        /* 2026-11-09 现场：这个“轴距角点 14 cm + 差 0.12 rad 就交棒”的提前退出只对
-         * 普通直角成立；非 90° 自定义角没有离口位置 PID 补偿，枢轴在角点前 5 cm 起转
-         * 后车轴一直在 14 cm 窗口内，旧条件会在 target-0.12 rad（设 62° 只转 55°）
-         * 就交出，表现为“转弯达不到设定角度”。 */
-        const poseOrdinaryExit = this.steps[this.index].action !== Action.CUSTOM_TURN ||
-          Math.abs(Math.abs(this.turnTargetRad()) - JUNCTION_TURN_TARGET_RAD) < 1e-4;
-        /* 直角沿用 0.12 rad 余量；非 90° 自定义角必须真正转到设定角才交棒（否则少 ~7°），
-         * 但也不能等灰度出口线（枢轴期间 mask=0 会一直拧到 EXIT_LOST）。 */
-        const poseExitTolerance = poseOrdinaryExit ? ROUTE_WAYPOINT_EXIT_ANGLE_RAD : 0.02;
-        if (gap <= ROUTE_WAYPOINT_EXIT_CM && turn >= target - poseExitTolerance) {
-          this.line_exit_confirmed = true;
-          this.line_exit_heading_rad = h;
-          this.enterClear(d, now);
-          return;
-        }
-      }
-    }
+    const arc_row =
+      is_turn && !this.passing_junction && this.usesCornerArc();
 
     if (
-      action !== Action.STRAIGHT &&
+      is_turn &&
       (turn < -JUNCTION_WRONG_WAY_RAD ||
         turn > this.turnThresholdRad(JUNCTION_TURN_MAX_RAD))
     ) {
       this.fail(
-        turn < 0
+        turn < 0.0
           ? RouteFailure.ROUTE_FAILURE_WRONG_WAY
           : RouteFailure.ROUTE_FAILURE_TURN_LIMIT
       );
@@ -1950,24 +2050,19 @@ export class RoutePlannerModel {
     }
 
     if (this.state === RouteState.ROUTE_EXECUTING) {
-      if (this.turn_exit_search) {
-        this.updateTurnExitSearch(o, d, h, now, adjacent);
-        return;
-      }
-      if (now - this.phase_ms >= this.actionTimeoutMs()) {
+      if (((now - this.phase_ms) >>> 0) >= this.actionTimeoutMs()) {
         this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
         return;
       }
-      if (this.pose_mode && !this.passing_junction &&
-        ordinaryRightAngle(s) && turn >= target) {
-        this.beginTurnExitSearch(d, now);
-        return;
-      }
-
-      if (action === Action.STRAIGHT) {
-        const exit = routeIsClearLine(this, o);
+      if (is_fork) {
+        if (d - this.entry_cm >= FORK_PASS_MAX_CM) {
+          this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
+          return;
+        }
+        const exit =
+          d - this.entry_cm >= FORK_PASS_MIN_CM && routeIsClearLine(this, o);
         if (!exit || !adjacent) this.exit_count = 0;
-        if (exit && this.exit_count < LINE_CONFIRM_SAMPLES) this.exit_count++;
+        if (exit && this.exit_count < LINE_CONFIRM_SAMPLES) ++this.exit_count;
         if (this.exit_count >= LINE_CONFIRM_SAMPLES) {
           this.line_exit_confirmed = true;
           this.line_exit_heading_rad = h;
@@ -1976,97 +2071,42 @@ export class RoutePlannerModel {
         }
         return;
       }
-
-      const narrow = routeIsNarrowLine(o);
-      if (!this.turn_rewind_active && ordinaryRightAngle(s) && !this.short_link_active) {
-        if (!narrow && turn >= target - 0.03 && adjacent) {
-          if (!this.turn_rewind_pending) { this.turn_rewind_pending = true; this.turn_rewind_ms = now; }
-          if (now - this.turn_rewind_ms >= 150) this.turn_rewind_active = true;
-        } else this.turn_rewind_pending = false;
-      }
-      if (
-        this.componentRecovery(
-          o,
-          d,
-          h,
-          now,
-          adjacent,
-          !narrow &&
-            this.capture_line_seen &&
-            turn >= target * (1.0 - JUNCTION_EXIT_ANGLE_MARGIN_RATIO)
-        )
-      ) {
+      if (action === Action.STRAIGHT) {
+        const exit = routeIsClearLine(this, o);
+        if (!exit || !adjacent) this.exit_count = 0;
+        if (exit && this.exit_count < LINE_CONFIRM_SAMPLES) ++this.exit_count;
+        if (this.exit_count >= LINE_CONFIRM_SAMPLES) {
+          this.line_exit_confirmed = true;
+          this.line_exit_heading_rad = h;
+          this.enterClear(d, now);
+          if (!this.passing_junction) this.anchorNextSegment(d, now);
+        }
         return;
       }
-
-      // 30-40 cm short legs: the 24 cm lookahead crosses the next node mid-turn.
-      // Record centre-bearing branch evidence seen after 45 degrees so it can
-      // seed the next adjacent handoff without re-counting this corner.
-      if (!this.passing_junction && turn >= 0.8) {
-        const tshape = junctionShape(o);
-        if (tshape.kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE && tshape.sides !== 0) {
-          if (this.turn_branch_samples === 0) this.turn_branch_sides = tshape.sides;
-          else this.turn_branch_sides &= tshape.sides;
-          if (this.turn_branch_samples < 255) this.turn_branch_samples++;
+      if (arc_row) {
+        let arc_dt = ((now - this.last_arc_ms) >>> 0) / 1000.0;
+        if (arc_dt < 0.001) arc_dt = 0.001;
+        if (arc_dt > 0.020) arc_dt = 0.020;
+        this.cornerArcUpdate(d, h, axle_x_cm, axle_y_cm, arc_dt);
+        this.last_arc_ms = now;
+        if (this.corner_arc_complete) {
+          this.line_exit_confirmed = true;
+          this.line_exit_heading_rad =
+            this.arc_base_heading_rad + this.turnTargetRad();
+          this.arc_just_exited = true;
+          this.arc_exit_speed_cm_s = Math.min(
+            s.turn_speed,
+            WHEEL_TARGET_MAX_CM_S
+          );
+          this.enterClear(d, now);
         }
+        return;
       }
-      this.turn_capturing =
-        narrow && turn >= this.turnThresholdRad(JUNCTION_CAPTURE_MIN_RAD);
-      if (this.turn_capturing) {
-        if (!adjacent) this.capture_line_samples = 0;
-        if (this.capture_line_samples < LINE_CONFIRM_SAMPLES) this.capture_line_samples++;
-        if (!this.capture_line_seen || this.capture_line_samples >= LINE_CONFIRM_SAMPLES) {
-          this.capture_line_ms = now;
-          this.capture_line_cm = d;
-        }
-        this.capture_line_seen = true;
-      } else {
-        this.capture_line_samples = 0;
-      }
-
-      if (turn >= target) this.corner_arc_complete = true;
-
-      const ordinary_exit =
+      const ordinary_right =
         s.action !== Action.CUSTOM_TURN ||
-        Math.abs(Math.abs(this.turnTargetRad()) - JUNCTION_TURN_TARGET_RAD) < 0.0001;
-      const angle_full = turn >= target;
-      const alignment = this.turn_rewind_active ? Math.max(JUNCTION_EXIT_ALIGNMENT_RAD, JUNCTION_EXIT_REWIND_RAD + 0.03) : JUNCTION_EXIT_ALIGNMENT_RAD;
-      const line_ready =
-        ordinary_exit && turn >= target - alignment &&
-        this.turn_capturing &&
-        o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH;
-      // Firmware route.c (600b6e9 C-side patch): the exit needs a narrow line
-      // *and* a centroid inside JUNCTION_CENTER_LIMIT; reaching the full angle
-      // does not relax the centre window.  The simulator used to accept any
-      // narrow line once turn >= target, which handed a legacy (grey-only) turn
-      // over one frame early, so parity:legacy diverged from the C controller.
-      const exit =
-        narrow &&
-        Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
-        (line_ready || angle_full || turn >= target - JUNCTION_EXIT_ANGLE_MARGIN_RATIO * target);
-
-      if (!exit || !adjacent) {
-        this.exit_count = 0;
-        this.exit_candidate_pending = false;
-      }
-      if (exit && !this.exit_candidate_pending) {
-        this.exit_candidate_pending = true;
-        this.exit_candidate_ms = now;
-        this.exit_candidate_cm = d;
-      }
-      if (exit && this.exit_count < LINE_CONFIRM_SAMPLES) this.exit_count++;
-
-      // The line exit stays available in pose mode: on some corners the grey
-      // bar confirms the outgoing line before the axle finishes the last few
-      // degrees, which keeps the next short leg on its wire.
-      if (
-        this.exit_count >= LINE_CONFIRM_SAMPLES &&
-        (line_ready ||
-          angle_full ||
-          (now - this.exit_candidate_ms >= 2 * JUNCTION_EXIT_CONFIRM_MS &&
-            d - this.exit_candidate_cm >= 2.0 * JUNCTION_EXIT_CONFIRM_CM))
-      ) {
-        this.line_confirmed_exit_used = line_ready && !angle_full;
+        Math.abs(target - JUNCTION_TURN_TARGET_RAD) < 0.0001;
+      const exit_tol = ordinary_right ? CORNER_ARC_EXIT_TOL_RAD * 2.0 : 0.02;
+      if (turn >= target - exit_tol) {
         this.line_exit_confirmed = true;
         this.line_exit_heading_rad = h;
         this.enterClear(d, now);
@@ -2074,177 +2114,121 @@ export class RoutePlannerModel {
       return;
     }
 
+    /* ROUTE_CLEARING */
     if (
-      now - this.phase_ms >= JUNCTION_CLEAR_TIMEOUT_MS ||
+      ((now - this.phase_ms) >>> 0) >= JUNCTION_CLEAR_TIMEOUT_MS ||
       d - this.clear_cm > JUNCTION_CLEAR_MAX_CM
     ) {
       this.fail(RouteFailure.ROUTE_FAILURE_ACTION_TIMEOUT);
       return;
     }
 
-    // Pose mode: the corner is known, so the clearance dedup cannot gain any
-    // information; a couple of cm keeps the same order without letting the
-    // outgoing line loss stop a short leg.
-    if (this.pose_mode && Number.isFinite(axle_x_cm) && d - this.clear_cm >= ROUTE_CLEAR_POSE_CM) {
-      this.completeClear(d, now);
-      return;
-    }
-
-    const straight = this.currentAction() === Action.STRAIGHT;
-
-    if (!straight && this.line_exit_confirmed && !this.passing_junction) {
-      const corridor =
-        this.exit_candidate_pending &&
-        this.approach_center_count >= LINE_CONFIRM_SAMPLES &&
-        now - this.exit_candidate_ms >= JUNCTION_ADJACENT_EXIT_MS &&
-        d - this.exit_candidate_cm >= JUNCTION_ADJACENT_EXIT_CM;
-      // Adjacent junctions may also appear as a one-sided T (centre + branch),
-      // e.g. the 30 cm leg (245,140)->(245,170). Reuse the normal shape classifier
-      // but still require the corridor, consecutive frames, side agreement and
-      // forward displacement before transferring.
-      const adjacentShape = junctionShape(o);
-      const sides = adjacentShape.sides;
-      const branch = adjacentShape.kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE && sides !== 0;
-
-      if (this.next_junction_samples > 0 && !(this.next_junction_sides & sides)) {
-        this.next_junction_samples = 0;
-        this.candidate_reject = JunctionReject.JUNCTION_REJECT_SIDE_CHANGE;
-        this.candidate_restarts++;
-      }
-
-      // Table lengths are axle distances. With the 24 cm sensor lookahead a short leg's
-
-      // next node is already under the sensor when the turn exit is confirmed, so a
-
-      // sensor-side distance that has reached the next length may start the handoff.
-
-      const sensorReady = ((): boolean => {
-
-        if (this.passing_junction || !this.next_segment_origin_valid) return false;
-
-        const next = this.steps[this.index + 1];
-
-        if (!next || !(next.segment_length_cm > 0)) return false;
-
-        return d + GRAY_FORWARD_OFFSET_CM - this.next_segment_origin_cm >= next.segment_length_cm;
-
-      })();
-
-
-      if (
-        sensorReady &&
-        this.next_junction_samples === 0 &&
-        this.turn_branch_samples >= LINE_CONFIRM_SAMPLES &&
-        (this.turn_branch_sides & sides) !== 0
-      ) {
-        this.next_junction_ms = now;
-        this.next_junction_cm = d;
-        this.next_junction_sides = this.turn_branch_sides;
-        this.next_junction_samples = JUNCTION_CONFIRM_SAMPLES;
-      }
-      if (adjacent && branch && (corridor || this.next_junction_samples > 0 || sensorReady)) {
-        if (this.next_junction_samples === 0) {
-          this.next_junction_ms = now;
-          this.next_junction_cm = d;
-          this.next_junction_sides = sides;
+    if (this.pose_mode && this.passing_junction) {
+      const branch =
+        junctionShape(o).kind !== JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+      const center =
+        routeIsNarrowLine(o) &&
+        !branch &&
+        o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+        Math.abs(o.position) <= JUNCTION_CENTER_LIMIT;
+      if (adjacent && center) {
+        if (!this.exit_candidate_pending) {
+          this.exit_candidate_pending = true;
+          this.exit_candidate_ms = now;
+          this.exit_candidate_cm = d;
+          this.exit_count = 0;
         }
-        this.next_junction_sides &= sides;
-
-        if (now - this.next_junction_ms >= JUNCTION_CONFIRM_TIMEOUT_MS) {
-          this.fail(RouteFailure.ROUTE_FAILURE_CONFIRM_TIMEOUT);
-          return;
-        }
-
-        if (this.next_junction_samples < JUNCTION_CONFIRM_SAMPLES) this.next_junction_samples++;
+        if (this.exit_count < LINE_CONFIRM_SAMPLES) ++this.exit_count;
         if (
-          this.next_junction_samples >= JUNCTION_CONFIRM_SAMPLES &&
-          d - this.next_junction_cm >= JUNCTION_CONFIRM_DISTANCE_CM
+          this.exit_count >= LINE_CONFIRM_SAMPLES &&
+          ((now - this.exit_candidate_ms) >>> 0) >= JUNCTION_ADJACENT_EXIT_MS &&
+          d - this.exit_candidate_cm >= JUNCTION_ADJACENT_EXIT_CM
         ) {
-          const candidate_ms = this.next_junction_ms;
-          const candidate_cm = this.next_junction_cm;
-          const confirmed_sides = this.next_junction_sides;
-          if (!this.completeClear(d, now)) return;
-          this.state = RouteState.ROUTE_CANDIDATE;
-          this.phase_ms = candidate_ms;
-          this.entry_cm = candidate_cm;
-          this.candidate_count = JUNCTION_CONFIRM_SAMPLES;
-          this.candidate_separated = adjacentShape.kind === JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED;
-          this.candidate_kind = adjacentShape.kind;
-          this.candidate_sides = confirmed_sides;
-          this.update(o, d, h, now, axle_x_cm, axle_y_cm);
-          return;
+          this.have_approach_center = true;
+          this.approach_center_ms = now;
+          this.approach_center_cm = d;
         }
       } else {
-        this.next_junction_samples = 0;
+        this.exit_count = 0;
+        this.exit_candidate_pending = false;
+        if (!adjacent || !branch) this.have_approach_center = false;
       }
-
-      if (adjacent && routeIsNarrowLine(o) && Math.abs(o.position) <= JUNCTION_CENTER_LIMIT) {
-        if (this.approach_center_count < LINE_CONFIRM_SAMPLES) this.approach_center_count++;
-      } else {
-        this.approach_center_count = 0;
+      const history =
+        adjacent &&
+        this.have_approach_center &&
+        ((now - this.approach_center_ms) >>> 0) < JUNCTION_CENTER_MEMORY_MS &&
+        d >= this.approach_center_cm &&
+        d - this.approach_center_cm <= JUNCTION_CENTER_MEMORY_CM;
+      if (!history) this.unbindBarHold();
+      if (
+        d - this.clear_cm < ROUTE_CLEAR_POSE_CM ||
+        ((!routeIsNarrowLine(o) || branch) && !history)
+      ) {
+        return;
       }
-    }
-
-    if (
-      this.next_junction_samples === 0 &&
-      this.componentRecovery(
-        o,
-        d,
-        h,
-        now,
-        adjacent,
-        straight || (this.line_exit_confirmed && !routeIsNarrowLine(o))
-      )
-    ) {
-      return;
-    }
-
-    const clear = routeIsClearLine(this, o);
-    if (!clear || !adjacent) {
-      this.exit_count = 0;
-      this.exit_candidate_pending = false;
-    }
-    if (clear && !this.exit_candidate_pending) {
-      this.exit_candidate_pending = true;
-      this.exit_candidate_ms = now;
-      this.exit_candidate_cm = d;
-    }
-    if (clear && this.exit_count < LINE_CONFIRM_SAMPLES) this.exit_count++;
-
-    if (straight && clear && this.exit_count >= LINE_CONFIRM_SAMPLES) {
-      this.capture_line_ms = now;
-      this.capture_line_cm = d;
-      if (!this.passing_junction && !this.next_segment_origin_valid) {
-        this.anchorNextSegment(d, now);
-        this.refreshDistance(d, now);
+      const center_ms = this.approach_center_ms;
+      const center_cm = this.approach_center_cm;
+      if (
+        this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_PASS &&
+        history &&
+        (branch || this.targetReady(d, false))
+      ) {
+        this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
       }
-    }
-
-    if (
-      this.exit_count < LINE_CONFIRM_SAMPLES ||
-      now - this.exit_candidate_ms < JUNCTION_COUNT_CLEAR_MS ||
-      d - this.exit_candidate_cm < JUNCTION_COUNT_CLEAR_CM
-    ) {
-      return;
-    }
-
-    const centered_exit =
-      Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
-      o.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
-      (straight || this.approach_center_count >= LINE_CONFIRM_SAMPLES);
-
-    if (this.completeClear(d, now) && centered_exit) {
+      if (!this.completeClear(d, h, now) || !history) return;
       this.have_approach_center = true;
       this.approach_center_count = LINE_CONFIRM_SAMPLES;
-      this.approach_center_ms = now;
-      this.approach_center_cm = d;
+      this.approach_center_ms = center_ms;
+      this.approach_center_cm = center_cm;
+      this.update(o, d, h, now, axle_x_cm, axle_y_cm);
+      return;
+    }
+
+    if (this.post_turn_slow && !this.passing_junction && is_turn) {
+      const ref_h =
+        s.action === Action.HEXAGON || arc_row
+          ? this.line_exit_heading_rad
+          : this.entry_heading + this.turnTargetRad();
+      if (adjacent && postTurnSampleOk(o, h, ref_h)) {
+        if (this.post_turn_samples < LINE_CONFIRM_SAMPLES) {
+          ++this.post_turn_samples;
+        }
+      } else {
+        this.post_turn_samples = 0;
+      }
+    }
+
+    if (this.pose_mode && d - this.clear_cm >= ROUTE_CLEAR_POSE_CM) {
+      this.completeClear(d, h, now);
+      return;
+    }
+
+    if (!this.pose_mode) {
+      const clear = routeIsClearLine(this, o);
+      if (!clear || !adjacent) {
+        this.exit_count = 0;
+        this.exit_candidate_pending = false;
+      }
+      if (clear && !this.exit_candidate_pending) {
+        this.exit_candidate_pending = true;
+        this.exit_candidate_ms = now;
+        this.exit_candidate_cm = d;
+      }
+      if (clear && this.exit_count < LINE_CONFIRM_SAMPLES) ++this.exit_count;
+      if (
+        this.exit_count >= LINE_CONFIRM_SAMPLES &&
+        ((now - this.exit_candidate_ms) >>> 0) >= JUNCTION_COUNT_CLEAR_MS &&
+        d - this.exit_candidate_cm >= JUNCTION_COUNT_CLEAR_CM
+      ) {
+        this.completeClear(d, h, now);
+      }
     }
   }
 
   public dispatchStopCallback(): void {
     if (!this.stop_pending || this.callback_dispatched) return;
-    this.stop_pending = false;
     this.callback_dispatched = true;
+    this.stop_pending = false;
     if (this.stop_callback) this.stop_callback(this.index);
   }
 }

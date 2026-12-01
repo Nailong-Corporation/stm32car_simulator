@@ -17,9 +17,9 @@ const server = await createServer({
 try {
   const { LineFollowModel } = await server.ssrLoadModule('/src/sim/line_follow.ts');
   const { VehicleSimulator } = await server.ssrLoadModule('/src/sim/physics.ts');
-  const { parseRouteTableC } = await server.ssrLoadModule('/src/sim/route_parser.ts');
+  const { parseRouteTableC, DEFAULT_ROUTE_TABLE_C } = await server.ssrLoadModule('/src/sim/route_parser.ts');
   const { LineState, RouteState, RouteFailure, HexagonState } = await server.ssrLoadModule('/src/sim/types.ts');
-  const source = readFileSync('/Users/zhendong/Documents/PlatformIO/Projects/car_stm32/src/route_table.c', 'utf8');
+  const source = process.env.ROUTE_TABLE_C ? readFileSync(process.env.ROUTE_TABLE_C, 'utf8') : DEFAULT_ROUTE_TABLE_C;
   const steps = parseRouteTableC(source).schemes.find((s) => s.id === scheme).steps;
   const f = new LineFollowModel(steps);
   const s = new VehicleSimulator(f);

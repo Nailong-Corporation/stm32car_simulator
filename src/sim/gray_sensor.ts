@@ -25,31 +25,24 @@ export class GraySensorModel {
   }
 }
 
-function narrowOuterGroup(mask: number): boolean {
-  return mask === 1 || mask === 2 || mask === 4 || mask === 3 || mask === 6;
-}
-
-// Exactly two narrow outer groups, with S3/S4 empty: follow their midpoint.
-export function grayIsParallelPair(observation: GrayObservation): boolean {
-  const mask = observation.line_mask;
-  return observation.region_count === 2 && (mask & 0x18) === 0 &&
-    narrowOuterGroup(mask & 0x07) && narrowOuterGroup((mask >> 5) & 0x07);
-}
-
+/**
+ * Exact 1:1 port of src/gray_sensor.c: gray_classify
+ */
 export function grayClassify(
   line_mask: number,
   have_previous: boolean,
   previous: number
 ): GrayObservation {
+  const mask = line_mask & 0xff;
   const result: GrayObservation = {
     kind: GrayKind.GRAY_NONE,
     raw_mask: 0,
-    line_mask: line_mask,
+    line_mask: mask,
     selected_mask: 0,
     white_count: 0,
     region_count: 0,
     position: 0,
-    prefilter_mask: line_mask,
+    prefilter_mask: mask,
     seam_mask: 0,
   };
 
@@ -60,7 +53,7 @@ export function grayClassify(
   let wide = false;
 
   for (let i = 0; i < 8; ++i) {
-    if ((line_mask & (1 << i)) === 0) {
+    if ((mask & (1 << i)) === 0) {
       in_region = false;
       continue;
     }
@@ -82,23 +75,11 @@ export function grayClassify(
     if (widths[i] > SENSOR_MAX_REGION_WIDTH) wide = true;
   }
 
-  if (grayIsParallelPair(result)) {
-    result.kind = GrayKind.GRAY_VALID;
-    result.selected_mask = line_mask;
-    // Equal weight per physical line, regardless of sampled widths.
-    result.position = (positions[0] + positions[1]) * 0.5;
-    return result;
-  }
   result.kind = GrayKind.GRAY_AMBIGUOUS;
   if (wide || result.region_count > 2) return result;
 
   let selected = 0;
   if (result.region_count > 1) {
-    // Other hollow/complex component shapes remain ambiguous; never chase
-    // one outer edge using continuity when both outer groups are present.
-    if ((line_mask & 0x18) === 0 && (line_mask & 0x03) !== 0 && (line_mask & 0xc0) !== 0) {
-      return result;
-    }
     if (!have_previous || !Number.isFinite(previous)) return result;
     let best = 100.0;
     let second = 100.0;
@@ -126,13 +107,17 @@ export function grayClassify(
   return result;
 }
 
+/**
+ * Exact 1:1 port of src/gray_sensor.c: gray_sensor_update
+ */
 export function graySensorUpdate(
   sensor: GraySensorModel,
   raw_mask: number,
   have_previous: boolean,
   previous: number
 ): GrayObservation {
-  const inverted = GRAY_INVERT_ENABLED ? (~raw_mask & 0xff) : (raw_mask & 0xff);
+  const raw = raw_mask & 0xff;
+  const inverted = GRAY_INVERT_ENABLED ? (~raw & 0xff) : raw;
   sensor.history[sensor.next] = inverted;
   sensor.next = (sensor.next + 1) % SENSOR_FILTER_SAMPLES;
   if (sensor.count < SENSOR_FILTER_SAMPLES) sensor.count++;
@@ -149,15 +134,77 @@ export function graySensorUpdate(
   }
 
   const prefilter = filtered;
-  if (FLOOR_SEAM_FILTER_ENABLED &&
-      !grayIsParallelPair(grayClassify(prefilter, false, 0))) {
+  if (FLOOR_SEAM_FILTER_ENABLED) {
     const neighbors = ((filtered << 1) | (filtered >> 1)) & 0xff;
     filtered &= neighbors;
   }
 
   const result = grayClassify(filtered, have_previous, previous);
-  result.raw_mask = raw_mask;
+  result.raw_mask = raw;
   result.prefilter_mask = prefilter;
   result.seam_mask = (prefilter & (~filtered & 0xff)) & 0xff;
   return result;
+}
+
+/**
+ * Exact 1:1 port of src/gray_sensor.c: gray_select_fork_position
+ * side < 0 selects leftmost branch / outer-left 2 channels;
+ * side > 0 selects rightmost branch / outer-right 2 channels.
+ */
+export function graySelectForkPosition(
+  lineMask: number,
+  side: number
+): { valid: boolean; position: number } {
+  const mask = lineMask & 0xff;
+  if (mask === 0 || side === 0) {
+    return { valid: false, position: 0 };
+  }
+
+  const starts = [0, 0, 0, 0];
+  const ends = [0, 0, 0, 0];
+  const widths = [0, 0, 0, 0];
+  const positions = [0, 0, 0, 0];
+  let region_count = 0;
+  let in_region = false;
+
+  for (let i = 0; i < 8; ++i) {
+    if ((mask & (1 << i)) === 0) {
+      in_region = false;
+      continue;
+    }
+    if (!in_region) {
+      starts[region_count] = i;
+      region_count++;
+      in_region = true;
+    }
+    const r = region_count - 1;
+    ends[r] = i;
+    widths[r]++;
+    positions[r] += WEIGHTS[i];
+  }
+
+  if (region_count === 0) {
+    return { valid: false, position: 0 };
+  }
+  for (let r = 0; r < region_count; ++r) {
+    positions[r] /= widths[r];
+  }
+
+  if (region_count >= 2) {
+    return {
+      valid: true,
+      position: side < 0 ? positions[0] : positions[region_count - 1],
+    };
+  }
+  if (widths[0] <= 2) {
+    return { valid: true, position: positions[0] };
+  }
+
+  /* 单区域加宽（>=3 路，分叉交汇过渡区）：取目标侧最外 2 路质心，提前将车头导入分支 */
+  if (side < 0) {
+    const b = starts[0];
+    return { valid: true, position: 0.5 * (WEIGHTS[b] + WEIGHTS[b + 1]) };
+  }
+  const b = ends[0];
+  return { valid: true, position: 0.5 * (WEIGHTS[b - 1] + WEIGHTS[b]) };
 }

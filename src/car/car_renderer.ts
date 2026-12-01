@@ -3,23 +3,38 @@ import {
   GRAY_FORWARD_OFFSET_CM,
   LEFT_WHEEL_DIAMETER_CM,
 } from '../sim/config';
+import { LineState, LineStopReason } from '../sim/types';
 import type { VehicleSimulator } from '../sim/physics';
 import type { TrackRenderer } from '../track/track_renderer';
 
 export class CarRenderer {
   private trackRenderer: TrackRenderer;
+  private fanAngleRad = 0;
+  private lastRenderMs = 0;
 
   constructor(trackRenderer: TrackRenderer) {
     this.trackRenderer = trackRenderer;
+    this.lastRenderMs = typeof performance !== 'undefined' ? performance.now() : 0;
   }
 
   public render(sim: VehicleSimulator, ctx: CanvasRenderingContext2D): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const dtRenderS =
+      this.lastRenderMs > 0 ? Math.min(0.05, Math.max(0, (nowMs - this.lastRenderMs) / 1000)) : 0.016;
+    this.lastRenderMs = nowMs;
+
+    const escActive = sim.follow.esc_enabled && sim.follow.esc.active;
+    const escThrottle = escActive ? sim.follow.esc.throttle : 0;
+    if (escThrottle > 0.01) {
+      this.fanAngleRad = (this.fanAngleRad + dtRenderS * (18 + 75 * escThrottle)) % (Math.PI * 2);
+    }
+
     const scale = this.trackRenderer.transform.scale;
     const { x, y } = this.trackRenderer.toScreen(sim.pose.x, sim.pose.y);
     const heading = sim.pose.heading;
 
     // 1. Render Trajectory Trail
-    this.renderTrail(sim, ctx);
+    this.renderTrail(sim, ctx, escActive && escThrottle > 0.1);
 
     // 2. Render Car Body in Local Coordinate System
     ctx.save();
@@ -28,67 +43,194 @@ export class CarRenderer {
 
     const s = scale; // 1 cm = s pixels
 
-    // Dimensions in pixels
+    // Physical dimensions in pixels (lightweight <200g chassis)
     const trackWidthPx = WHEEL_TRACK_CM * s;
-    const wheelDiaPx = LEFT_WHEEL_DIAMETER_CM * s;
-    const wheelWidthPx = 2.0 * s;
-    const sensorOffsetPx = GRAY_FORWARD_OFFSET_CM * s;
+    const wheelDiaPx = LEFT_WHEEL_DIAMETER_CM * s; // 25 mm
+    const wheelWidthPx = 1.45 * s;
+    const sensorOffsetPx = GRAY_FORWARD_OFFSET_CM * s; // 12.5 cm
 
-    // Chassis plate dimensions
-    const chassisWidthPx = 17.0 * s;
-    const chassisFrontPx = 26.0 * s;
-    const chassisRearPx = 6.0 * s;
+    const chassisWidthPx = 14.6 * s;
+    const chassisFrontPx = Math.max(8.0 * s, (GRAY_FORWARD_OFFSET_CM - 1.3) * s); // 11.2 cm
+    const chassisRearPx = 5.4 * s;
 
-    // --- A. Chassis Plate (Translucent Dark Acrylic with Tech Border) ---
+    // --- Visual State Halo (GAP_HOLD / Pure Corner Search / Bus Fault) ---
+    const isBusFault =
+      !sim.follow.gray_bus_healthy || sim.follow.stop_reason === LineStopReason.LINE_STOP_FAULT;
+    const isGapHold =
+      sim.follow.heading_hold_active || sim.follow.state === LineState.LINE_GAP_HOLD;
+    const isCornerSearch = sim.follow.pure_corner_searching;
+
+    if (isBusFault || isGapHold || isCornerSearch) {
+      ctx.save();
+      const ringColor = isBusFault
+        ? 'rgba(239, 68, 68, 0.85)'
+        : isCornerSearch
+        ? 'rgba(244, 114, 182, 0.85)'
+        : 'rgba(250, 204, 21, 0.85)';
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = Math.max(1.5, 1.8 * (s / 4.0));
+      ctx.setLineDash([Math.max(3, 1.2 * s), Math.max(2, 0.8 * s)]);
+      ctx.shadowColor = ringColor;
+      ctx.shadowBlur = 10;
+
+      // Halo around chassis & forward sensor bar
+      ctx.beginPath();
+      ctx.ellipse(
+        (sensorOffsetPx - chassisRearPx) * 0.5 + 0.5 * s,
+        0,
+        (sensorOffsetPx + chassisRearPx) * 0.58 + 1.8 * s,
+        chassisWidthPx * 0.58 + 1.4 * s,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+
+      // Directional search arc at front sensor bar for pure_corner_searching
+      if (isCornerSearch && sim.follow.pure_corner_dir !== 0) {
+        const dir = sim.follow.pure_corner_dir > 0 ? 1 : -1;
+        ctx.setLineDash([]);
+        ctx.lineWidth = Math.max(2, 2.2 * (s / 4.0));
+        ctx.beginPath();
+        ctx.arc(
+          sensorOffsetPx,
+          dir * 3.8 * s,
+          3.0 * s,
+          dir > 0 ? -0.3 : Math.PI - 1.1,
+          dir > 0 ? 1.1 : Math.PI + 0.3
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // --- A. Forward Carbon Struts to 12.5 cm Sensor Bar ---
     ctx.save();
-    ctx.fillStyle = 'rgba(12, 28, 54, 0.88)';
-    ctx.strokeStyle = '#00e5ff';
-    ctx.lineWidth = Math.max(1, 1.5 * (s / 4.0));
-    ctx.shadowColor = 'rgba(0, 229, 255, 0.4)';
-    ctx.shadowBlur = 8;
-
-    // Rounded polygon chassis
+    ctx.strokeStyle = '#38bdf8';
+    ctx.fillStyle = '#0f172a';
+    ctx.lineWidth = Math.max(1.2, 0.7 * s);
     ctx.beginPath();
-    ctx.moveTo(-chassisRearPx, -chassisWidthPx * 0.45);
-    ctx.lineTo(chassisFrontPx * 0.7, -chassisWidthPx * 0.45);
-    ctx.lineTo(chassisFrontPx, -chassisWidthPx * 0.28);
-    ctx.lineTo(chassisFrontPx, chassisWidthPx * 0.28);
-    ctx.lineTo(chassisFrontPx * 0.7, chassisWidthPx * 0.45);
-    ctx.lineTo(-chassisRearPx, chassisWidthPx * 0.45);
+    ctx.moveTo(chassisFrontPx * 0.75, -3.4 * s);
+    ctx.lineTo(sensorOffsetPx, -3.2 * s);
+    ctx.moveTo(chassisFrontPx * 0.75, 3.4 * s);
+    ctx.lineTo(sensorOffsetPx, 3.2 * s);
+    ctx.stroke();
+    ctx.restore();
+
+    // --- B. Lightweight <200g Carbon-Fiber Chassis Plate ---
+    ctx.save();
+    ctx.fillStyle = 'rgba(13, 25, 48, 0.90)';
+    ctx.strokeStyle = isGapHold ? '#facc15' : '#00e5ff';
+    ctx.lineWidth = Math.max(1, 1.4 * (s / 4.0));
+    ctx.shadowColor = isGapHold ? 'rgba(250, 204, 21, 0.38)' : 'rgba(0, 229, 255, 0.35)';
+    ctx.shadowBlur = 7;
+
+    ctx.beginPath();
+    ctx.moveTo(-chassisRearPx, -chassisWidthPx * 0.44);
+    ctx.lineTo(chassisFrontPx * 0.65, -chassisWidthPx * 0.44);
+    ctx.lineTo(chassisFrontPx, -chassisWidthPx * 0.25);
+    ctx.lineTo(chassisFrontPx, chassisWidthPx * 0.25);
+    ctx.lineTo(chassisFrontPx * 0.65, chassisWidthPx * 0.44);
+    ctx.lineTo(-chassisRearPx, chassisWidthPx * 0.44);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // --- B. STM32 PCB Core Board Outline ---
+    // --- C. STM32 + MPU6050 + TB6612 Electronics ---
     ctx.save();
-    const pcbWPx = 9.0 * s;
-    const pcbHPx = 10.0 * s;
-    const pcbX = 2.0 * s;
-    ctx.fillStyle = '#083820'; // Classic STM32 green soldermask
-    ctx.strokeStyle = '#00ff88';
-    ctx.lineWidth = 1;
-    ctx.fillRect(pcbX, -pcbWPx / 2, pcbHPx, pcbWPx);
-    ctx.strokeRect(pcbX, -pcbWPx / 2, pcbHPx, pcbWPx);
+    // Rear TB6612 Driver
+    ctx.fillStyle = '#0b3b75';
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 0.8;
+    ctx.fillRect(-4.4 * s, -3.2 * s, 3.2 * s, 6.4 * s);
+    ctx.strokeRect(-4.4 * s, -3.2 * s, 3.2 * s, 6.4 * s);
 
-    // MCU Chip in center of PCB
-    const mcuSize = 3.5 * s;
-    ctx.fillStyle = '#111111';
-    ctx.fillRect(pcbX + pcbHPx / 2 - mcuSize / 2, -mcuSize / 2, mcuSize, mcuSize);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `${Math.max(6, 7 * (s / 4.0))}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('STM32', pcbX + pcbHPx / 2, 0);
+    // Front STM32 Core + MPU6050 PCB (ahead of central suction fan)
+    const pcbX = 6.2 * s;
+    const pcbW = 3.6 * s;
+    const pcbH = 6.6 * s;
+    ctx.fillStyle = '#073b24';
+    ctx.strokeStyle = '#34d399';
+    ctx.fillRect(pcbX, -pcbH / 2, pcbW, pcbH);
+    ctx.strokeRect(pcbX, -pcbH / 2, pcbW, pcbH);
 
-    // TB6612 Motor Driver Module
-    ctx.fillStyle = '#004488';
-    ctx.fillRect(-4.5 * s, -4.0 * s, 4.0 * s, 8.0 * s);
-    ctx.fillStyle = '#aaccff';
-    ctx.fillText('TB6612', -2.5 * s, 0);
+    // MCU chip
+    const mcuSize = 2.1 * s;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(pcbX + pcbW / 2 - mcuSize / 2, -mcuSize / 2, mcuSize, mcuSize);
+
+    if (s >= 2.2) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = `600 ${Math.max(5, 1.45 * s)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('STM32', pcbX + pcbW / 2, -2.2 * s);
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillText('DRV', -2.8 * s, 0);
+    }
     ctx.restore();
 
-    // --- C. Drive Wheels (Left & Right) ---
+    // --- D. Center 1103 Brushless Suction Fan (ESC) ---
+    ctx.save();
+    const fanX = 2.4 * s;
+    const fanR = 3.0 * s;
+    ctx.translate(fanX, 0);
+
+    // Outer duct ring
+    ctx.fillStyle = '#091124';
+    ctx.strokeStyle = escThrottle > 0.01 ? '#38bdf8' : 'rgba(148, 163, 184, 0.55)';
+    ctx.lineWidth = Math.max(1, 0.55 * s);
+    if (escThrottle > 0.01) {
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 8 + 14 * escThrottle;
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, fanR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Suction airflow glow when enabled & throttled
+    if (escThrottle > 0.01) {
+      const fanGlow = ctx.createRadialGradient(0, 0, fanR * 0.15, 0, 0, fanR * 0.95);
+      fanGlow.addColorStop(0, `rgba(56, 189, 248, ${(0.25 + 0.5 * escThrottle).toFixed(2)})`);
+      fanGlow.addColorStop(0.65, `rgba(0, 229, 255, ${(0.12 + 0.25 * escThrottle).toFixed(2)})`);
+      fanGlow.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = fanGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, fanR * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5-blade 1103 rotor
+    ctx.save();
+    ctx.rotate(this.fanAngleRad);
+    const bladeCount = 5;
+    for (let b = 0; b < bladeCount; ++b) {
+      const ang = (b * Math.PI * 2) / bladeCount;
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle =
+        escThrottle > 0.01 ? 'rgba(186, 230, 253, 0.9)' : 'rgba(100, 116, 139, 0.75)';
+      ctx.beginPath();
+      ctx.moveTo(0.45 * s, -0.25 * s);
+      ctx.quadraticCurveTo(fanR * 0.55, -0.65 * s, fanR * 0.84, -0.1 * s);
+      ctx.lineTo(fanR * 0.78, 0.38 * s);
+      ctx.quadraticCurveTo(fanR * 0.45, 0.1 * s, 0.45 * s, 0.22 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Motor bell center hub
+    ctx.fillStyle = escThrottle > 0.01 ? '#e0f2fe' : '#64748b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.72 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // --- E. Drive Wheels (25 mm Diameter, Left & Right) ---
     ctx.save();
     const halfTrackPx = trackWidthPx / 2;
 
@@ -96,57 +238,52 @@ export class CarRenderer {
       ctx.save();
       ctx.translate(0, wheelY);
 
-      // Rubber Tire
-      ctx.fillStyle = '#1a1a1a';
-      ctx.strokeStyle = '#555555';
+      ctx.fillStyle = '#141821';
+      ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1;
       ctx.fillRect(-wheelDiaPx / 2, -wheelWidthPx / 2, wheelDiaPx, wheelWidthPx);
       ctx.strokeRect(-wheelDiaPx / 2, -wheelWidthPx / 2, wheelDiaPx, wheelWidthPx);
 
-      // Wheel Rim & Hub
-      ctx.fillStyle = '#e0e0e0';
+      // Alloy hub
+      ctx.fillStyle = '#cbd5e1';
       ctx.beginPath();
-      ctx.ellipse(0, 0, wheelDiaPx * 0.35, wheelWidthPx * 0.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, wheelDiaPx * 0.34, wheelWidthPx * 0.36, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotation tread indicator
-      ctx.strokeStyle = speed >= 0 ? '#00e5ff' : '#ff3366';
-      ctx.lineWidth = 2;
+      // Rotation direction indicator
+      ctx.strokeStyle = speed >= -0.05 ? '#00e5ff' : '#fb7185';
+      ctx.lineWidth = Math.max(1.2, 1.5 * (s / 4.0));
       ctx.beginPath();
-      ctx.moveTo(-wheelDiaPx * 0.25, 0);
-      ctx.lineTo(wheelDiaPx * 0.25, 0);
+      ctx.moveTo(-wheelDiaPx * 0.28, 0);
+      ctx.lineTo(wheelDiaPx * 0.28, 0);
       ctx.stroke();
 
       ctx.restore();
     };
 
-    // Left Wheel (top in local coordinate: -y)
     drawWheel(-halfTrackPx, sim.actual_left_speed);
-    // Right Wheel (bottom in local coordinate: +y)
     drawWheel(halfTrackPx, sim.actual_right_speed);
     ctx.restore();
 
-    // --- D. Front Caster / Ball Wheel ---
+    // --- F. Front Support Caster / Skid ---
     ctx.save();
-    ctx.fillStyle = '#bbbbbb';
+    ctx.fillStyle = '#cbd5e1';
     ctx.beginPath();
-    ctx.arc(chassisFrontPx * 0.85, 0, 1.5 * s, 0, Math.PI * 2);
+    ctx.arc(chassisFrontPx * 0.9, 0, 1.0 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // --- E. Front Gray Sensor Array Bar (at GRAY_FORWARD_OFFSET_CM = 24 cm) ---
+    // --- G. Front 8-Channel Gray Sensor Array Bar (at GRAY_FORWARD_OFFSET_CM = 12.5 cm) ---
     ctx.save();
-    const barWPx = 10.0 * s;
+    const barWPx = Math.max(9.2 * s, (7 * sim.sensor_pitch_cm + 1.6) * s);
     const barHPx = 1.2 * s;
 
-    // Sensor mounting PCB bar
     ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isBusFault ? '#ef4444' : isGapHold ? '#facc15' : '#38bdf8';
+    ctx.lineWidth = 1.1;
     ctx.fillRect(sensorOffsetPx - barHPx / 2, -barWPx / 2, barHPx, barWPx);
     ctx.strokeRect(sensorOffsetPx - barHPx / 2, -barWPx / 2, barHPx, barWPx);
 
-    // Render individual 8 Gray Sensor Photodiodes / LEDs (S0..S7)
     for (let i = 0; i < 8; ++i) {
       const offsetCm = (i - 3.5) * sim.sensor_pitch_cm;
       const sensorY = offsetCm * s;
@@ -156,26 +293,23 @@ export class CarRenderer {
       ctx.translate(sensorOffsetPx, sensorY);
 
       if (active) {
-        // Active: bright glowing neon amber/green lens
         ctx.fillStyle = '#22c55e';
         ctx.shadowColor = '#22c55e';
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 9;
         ctx.beginPath();
-        ctx.arc(0, 0, 1.4 * (s / 4.0), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(2.0, 0.48 * s), 0, Math.PI * 2);
         ctx.fill();
 
-        // Pinpoint white center
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, 0.7 * (s / 4.0), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(1.0, 0.24 * s), 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Inactive: dark translucent lens
         ctx.fillStyle = 'rgba(100, 116, 139, 0.4)';
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-        ctx.lineWidth = 0.5;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 1.2 * (s / 4.0), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(1.7, 0.40 * s), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -183,23 +317,27 @@ export class CarRenderer {
     }
     ctx.restore();
 
-    // --- F. Forward Heading Pointer Vector ---
+    // --- H. Forward Heading Pointer Vector ---
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 235, 59, 0.85)';
-    ctx.lineWidth = Math.max(1.5, 2 * (s / 4.0));
+    ctx.strokeStyle = isGapHold ? 'rgba(250, 204, 21, 0.92)' : 'rgba(255, 235, 59, 0.85)';
+    ctx.lineWidth = Math.max(1.4, 1.8 * (s / 4.0));
     ctx.beginPath();
-    ctx.moveTo(sensorOffsetPx + 4 * s, 0);
-    ctx.lineTo(sensorOffsetPx + 10 * s, 0);
-    ctx.lineTo(sensorOffsetPx + 8 * s, -2 * s);
-    ctx.moveTo(sensorOffsetPx + 10 * s, 0);
-    ctx.lineTo(sensorOffsetPx + 8 * s, 2 * s);
+    ctx.moveTo(sensorOffsetPx + 1.8 * s, 0);
+    ctx.lineTo(sensorOffsetPx + 6.4 * s, 0);
+    ctx.lineTo(sensorOffsetPx + 4.8 * s, -1.4 * s);
+    ctx.moveTo(sensorOffsetPx + 6.4 * s, 0);
+    ctx.lineTo(sensorOffsetPx + 4.8 * s, 1.4 * s);
     ctx.stroke();
     ctx.restore();
 
     ctx.restore();
   }
 
-  private renderTrail(sim: VehicleSimulator, ctx: CanvasRenderingContext2D): void {
+  private renderTrail(
+    sim: VehicleSimulator,
+    ctx: CanvasRenderingContext2D,
+    escBoosted: boolean
+  ): void {
     if (sim.trajectory.length < 2) return;
 
     ctx.save();
@@ -212,8 +350,8 @@ export class CarRenderer {
       ctx.lineTo(pt.x, pt.y);
     }
 
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.5)';
-    ctx.lineWidth = Math.max(2, 3 * (this.trackRenderer.transform.scale / 4.0));
+    ctx.strokeStyle = escBoosted ? 'rgba(56, 189, 248, 0.72)' : 'rgba(0, 229, 255, 0.55)';
+    ctx.lineWidth = Math.max(2, 2.8 * (this.trackRenderer.transform.scale / 4.0));
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
