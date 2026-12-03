@@ -32,7 +32,20 @@ import {
   CORNER_ARC_SPEED_CM_S,
   FORK_PASS_MAX_CM,
   FORK_PASS_MIN_CM,
+  GRAY_BRANCH_MIN_OUTER_BITS,
+  GRAY_CENTER_INNER_MASK,
+  GRAY_CENTER_MASK,
+  GRAY_FORK_WIDE_MIN_BITS,
   GRAY_FORWARD_OFFSET_CM,
+  GRAY_HISTORY_WIDE_MIN_BITS,
+  GRAY_JUNCTION_MIN_BITS,
+  GRAY_JUNCTION_WIDE_MIN_BITS,
+  GRAY_LEFT_HALF_MASK,
+  GRAY_LEFT_OUTER_MASK,
+  GRAY_MASK_ALL,
+  GRAY_PASS_BRANCH_MIN_WIDTH,
+  GRAY_RIGHT_HALF_MASK,
+  GRAY_RIGHT_OUTER_MASK,
   HEXAGON_ACTION_MAX_CM,
   HEXAGON_ACTION_TIMEOUT_MS,
   HEXAGON_ARC_APPROACH_CM,
@@ -237,12 +250,22 @@ export function routeIsClearLine(
   );
 }
 
+function popcount16(mask: number): number {
+  let m = mask & 0xffff;
+  let count = 0;
+  while (m !== 0) {
+    m &= m - 1;
+    count++;
+  }
+  return count;
+}
+
 function branchSides(o: GrayObservation): number {
-  const left = o.line_mask & 0x07;
-  const right = (o.line_mask >> 5) & 0x07;
+  const left = popcount16(o.line_mask & GRAY_LEFT_OUTER_MASK);
+  const right = popcount16(o.line_mask & GRAY_RIGHT_OUTER_MASK);
   return (
-    (left && (left & (left - 1)) ? 1 : 0) |
-    (right && (right & (right - 1)) ? 2 : 0)
+    (left >= GRAY_BRANCH_MIN_OUTER_BITS ? 1 : 0) |
+    (right >= GRAY_BRANCH_MIN_OUTER_BITS ? 2 : 0)
   );
 }
 
@@ -252,11 +275,12 @@ function junctionShape(o: GrayObservation): {
 } {
   if (
     o.region_count === 2 &&
-    o.white_count >= 3 &&
-    (o.line_mask & 0x18) !== 0
+    o.white_count >= GRAY_JUNCTION_MIN_BITS &&
+    (o.line_mask & GRAY_CENTER_MASK) !== 0
   ) {
     let sides =
-      ((o.line_mask & 0x07) ? 1 : 0) | ((o.line_mask & 0xe0) ? 2 : 0);
+      ((o.line_mask & GRAY_LEFT_OUTER_MASK) ? 1 : 0) |
+      ((o.line_mask & GRAY_RIGHT_OUTER_MASK) ? 2 : 0);
     if (!sides) sides = 3;
     return { kind: JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED, sides };
   }
@@ -264,10 +288,18 @@ function junctionShape(o: GrayObservation): {
     return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
   }
   let sides = branchSides(o);
-  if (o.white_count >= 4 && (o.line_mask & 0x18) === 0x18 && !sides) {
+  if (
+    o.white_count >= GRAY_JUNCTION_WIDE_MIN_BITS &&
+    (o.line_mask & GRAY_CENTER_INNER_MASK) === GRAY_CENTER_INNER_MASK &&
+    !sides
+  ) {
     sides = 3;
   }
-  if (sides && (o.line_mask & 0x18) !== 0 && o.white_count >= 3) {
+  if (
+    sides &&
+    (o.line_mask & GRAY_CENTER_MASK) !== 0 &&
+    o.white_count >= GRAY_JUNCTION_MIN_BITS
+  ) {
     return { kind: JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH, sides };
   }
   return { kind: JunctionEvidence.JUNCTION_EVIDENCE_NONE, sides: 0 };
@@ -931,7 +963,7 @@ export class RoutePlannerModel {
         this.bar_hold_state === RouteBarHoldState.ROUTE_BAR_HOLD_SIDE &&
         !this.bar_hold_complete &&
         this.state === RouteState.ROUTE_CANDIDATE &&
-        o.line_mask === 0xff &&
+        o.line_mask === GRAY_MASK_ALL &&
         ((now - this.last_sample_ms) >>> 0) <= CONTROL_MAX_INTERVAL_MS
       ) {
         this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
@@ -947,11 +979,11 @@ export class RoutePlannerModel {
     ) {
       return;
     }
-    const full_bar = o.line_mask === 0xff;
+    const full_bar = o.line_mask === GRAY_MASK_ALL;
     const pass_branch =
       !this.post_turn_slow &&
       !this.targetReady(d, true) &&
-      o.white_count >= 4 &&
+      o.white_count >= GRAY_PASS_BRANCH_MIN_WIDTH &&
       routeGrayShowsBranch(o);
     if (!full_bar && !pass_branch) return;
     this.bar_hold_index = this.index;
@@ -1790,17 +1822,17 @@ export class RoutePlannerModel {
       let history =
         (this.state === RouteState.ROUTE_CANDIDATE && d >= this.entry_cm) ||
         recent_center ||
-        o.line_mask === 0xff ||
+        o.line_mask === GRAY_MASK_ALL ||
         (this.targetReady(d, true) &&
           o.region_count === 1 &&
-          o.white_count >= 5 &&
-          (o.line_mask & 0x18) !== 0);
+          o.white_count >= GRAY_HISTORY_WIDE_MIN_BITS &&
+          (o.line_mask & GRAY_CENTER_MASK) !== 0);
       if (
         ((this.index > 0 &&
           this.steps[this.index - 1].action === Action.HEXAGON) ||
           s.action === Action.HEXAGON) &&
         this.targetReady(d, true) &&
-        o.white_count >= 4
+        o.white_count >= GRAY_PASS_BRANCH_MIN_WIDTH
       ) {
         history = true;
         this.smooth_edge_sides = 0;
@@ -1824,10 +1856,10 @@ export class RoutePlannerModel {
         o.white_count >= 1 &&
         ((s.angle_deg > 0.0 &&
           o.position >= 3.0 &&
-          (o.line_mask & 0x07) === 0) ||
+          (o.line_mask & GRAY_LEFT_OUTER_MASK) === 0) ||
           (s.angle_deg < 0.0 &&
             o.position <= -3.0 &&
-            (o.line_mask & 0xe0) === 0));
+            (o.line_mask & GRAY_RIGHT_OUTER_MASK) === 0));
       if (
         bend_deflected &&
         d - this.origin_cm >= s.segment_length_cm - GRAY_FORWARD_OFFSET_CM
@@ -1838,10 +1870,11 @@ export class RoutePlannerModel {
         if (o.region_count === 2 && o.white_count >= 2) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED;
           sides = 3;
-        } else if (o.region_count === 1 && o.white_count >= 3) {
+        } else if (o.region_count === 1 && o.white_count >= GRAY_FORK_WIDE_MIN_BITS) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
           sides =
-            ((o.line_mask & 0x0f) ? 1 : 0) | ((o.line_mask & 0xf0) ? 2 : 0);
+            ((o.line_mask & GRAY_LEFT_HALF_MASK) ? 1 : 0) |
+            ((o.line_mask & GRAY_RIGHT_HALF_MASK) ? 2 : 0);
           if (!sides) sides = 3;
         }
       } else if (

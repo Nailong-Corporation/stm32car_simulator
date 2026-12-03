@@ -3,6 +3,9 @@ import {
   type GrayObservation,
 } from './types';
 import {
+  GRAY_CHANNEL_COUNT,
+  GRAY_MASK_ALL,
+  GRAY_FORK_NARROW_MAX_WIDTH,
   SENSOR_FILTER_SAMPLES,
   SENSOR_MAX_REGION_WIDTH,
   SENSOR_CONTINUITY_DISTANCE,
@@ -11,7 +14,11 @@ import {
   FLOOR_SEAM_FILTER_ENABLED,
 } from './config';
 
-const WEIGHTS = [-7.0, -5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 7.0];
+const GRAY_MAX_REGIONS = GRAY_CHANNEL_COUNT >> 1;
+const WEIGHTS = Array.from(
+  { length: GRAY_CHANNEL_COUNT },
+  (_, i) => ((2 * i - (GRAY_CHANNEL_COUNT - 1)) * 7.0) / (GRAY_CHANNEL_COUNT - 1)
+);
 
 export class GraySensorModel {
   public history: number[] = new Array(SENSOR_FILTER_SAMPLES).fill(0);
@@ -33,7 +40,7 @@ export function grayClassify(
   have_previous: boolean,
   previous: number
 ): GrayObservation {
-  const mask = line_mask & 0xff;
+  const mask = line_mask & GRAY_MASK_ALL;
   const result: GrayObservation = {
     kind: GrayKind.GRAY_NONE,
     raw_mask: 0,
@@ -46,13 +53,13 @@ export function grayClassify(
     seam_mask: 0,
   };
 
-  const masks: number[] = [0, 0, 0, 0];
-  const widths: number[] = [0, 0, 0, 0];
-  const positions: number[] = [0, 0, 0, 0];
+  const masks: number[] = new Array(GRAY_MAX_REGIONS).fill(0);
+  const widths: number[] = new Array(GRAY_MAX_REGIONS).fill(0);
+  const positions: number[] = new Array(GRAY_MAX_REGIONS).fill(0);
   let in_region = false;
   let wide = false;
 
-  for (let i = 0; i < 8; ++i) {
+  for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
     if ((mask & (1 << i)) === 0) {
       in_region = false;
       continue;
@@ -116,14 +123,14 @@ export function graySensorUpdate(
   have_previous: boolean,
   previous: number
 ): GrayObservation {
-  const raw = raw_mask & 0xff;
-  const inverted = GRAY_INVERT_ENABLED ? (~raw & 0xff) : raw;
+  const raw = raw_mask & GRAY_MASK_ALL;
+  const inverted = GRAY_INVERT_ENABLED ? (~raw & GRAY_MASK_ALL) : raw;
   sensor.history[sensor.next] = inverted;
   sensor.next = (sensor.next + 1) % SENSOR_FILTER_SAMPLES;
   if (sensor.count < SENSOR_FILTER_SAMPLES) sensor.count++;
 
   let filtered = 0;
-  for (let bit = 0; bit < 8; ++bit) {
+  for (let bit = 0; bit < GRAY_CHANNEL_COUNT; ++bit) {
     let votes = 0;
     for (let j = 0; j < sensor.count; ++j) {
       if ((sensor.history[j] & (1 << bit)) !== 0) votes++;
@@ -135,14 +142,14 @@ export function graySensorUpdate(
 
   const prefilter = filtered;
   if (FLOOR_SEAM_FILTER_ENABLED) {
-    const neighbors = ((filtered << 1) | (filtered >> 1)) & 0xff;
+    const neighbors = ((filtered << 1) | (filtered >> 1)) & GRAY_MASK_ALL;
     filtered &= neighbors;
   }
 
   const result = grayClassify(filtered, have_previous, previous);
   result.raw_mask = raw;
   result.prefilter_mask = prefilter;
-  result.seam_mask = (prefilter & (~filtered & 0xff)) & 0xff;
+  result.seam_mask = (prefilter & (~filtered & GRAY_MASK_ALL)) & GRAY_MASK_ALL;
   return result;
 }
 
@@ -155,19 +162,19 @@ export function graySelectForkPosition(
   lineMask: number,
   side: number
 ): { valid: boolean; position: number } {
-  const mask = lineMask & 0xff;
+  const mask = lineMask & GRAY_MASK_ALL;
   if (mask === 0 || side === 0) {
     return { valid: false, position: 0 };
   }
 
-  const starts = [0, 0, 0, 0];
-  const ends = [0, 0, 0, 0];
-  const widths = [0, 0, 0, 0];
-  const positions = [0, 0, 0, 0];
+  const starts = new Array(GRAY_MAX_REGIONS).fill(0);
+  const ends = new Array(GRAY_MAX_REGIONS).fill(0);
+  const widths = new Array(GRAY_MAX_REGIONS).fill(0);
+  const positions = new Array(GRAY_MAX_REGIONS).fill(0);
   let region_count = 0;
   let in_region = false;
 
-  for (let i = 0; i < 8; ++i) {
+  for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
     if ((mask & (1 << i)) === 0) {
       in_region = false;
       continue;
@@ -196,7 +203,7 @@ export function graySelectForkPosition(
       position: side < 0 ? positions[0] : positions[region_count - 1],
     };
   }
-  if (widths[0] <= 2) {
+  if (widths[0] <= GRAY_FORK_NARROW_MAX_WIDTH) {
     return { valid: true, position: positions[0] };
   }
 

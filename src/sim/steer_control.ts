@@ -16,7 +16,12 @@ import {
   YAW_RATE_PID_INTEGRAL_LIMIT,
   YAW_RATE_PID_DERIVATIVE_TAU_S,
   ENCODER_YAW_DAMPING_CM_S_PER_RAD_S,
-  GRAY_SENSOR_PITCH_CM,
+  GRAY_CHANNEL_COUNT,
+  GRAY_MASK_ALL,
+  GRAY_CENTER_MASK,
+  GRAY_CORNER_CUE_MIN_BITS,
+  GRAY_CORNER_CUE_ASYM_CH,
+  GRAY_SENSOR_HALF_SPAN_CM,
   GRAY_FORWARD_OFFSET_CM,
   CURVE_GOVERNOR_MIN_SPEED_CM_S,
   CURVE_GOVERNOR_SPEED_FLOOR_CM_S,
@@ -33,7 +38,7 @@ import {
 /** Pure-pursuit curvature (1/cm) needed to reach the line point seen by the bar. */
 export function linePreviewCurvature(position: number): number {
   if (!Number.isFinite(position)) return 0.0;
-  const y = Math.abs(position) * 0.5 * GRAY_SENSOR_PITCH_CM;
+  const y = (Math.abs(position) / 7.0) * GRAY_SENSOR_HALF_SPAN_CM;
   const L = GRAY_FORWARD_OFFSET_CM;
   return (2.0 * y) / (L * L + y * y);
 }
@@ -113,20 +118,21 @@ export function tractionSlew(previous: number, target: number, max_step: number)
  * @returns +1 right, -1 left, 0 none.
  */
 export function cornerCueDirection(line_mask: number, white_count: number): number {
-  const mask = line_mask & 0xff;
-  if ((mask & 0x18) === 0 || white_count < 3) return 0;
+  const mask = line_mask & GRAY_MASK_ALL;
+  if ((mask & GRAY_CENTER_MASK) === 0 || white_count < GRAY_CORNER_CUE_MIN_BITS) return 0;
   let lo = -1;
   let hi = -1;
-  for (let i = 0; i < 8; ++i) {
+  for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
     if ((mask >> i) & 1) {
       if (lo < 0) lo = i;
       hi = i;
     }
   }
-  const right_ext = hi - 3.5;
-  const left_ext = 3.5 - lo;
-  if (right_ext - left_ext >= 2.0) return 1;
-  if (left_ext - right_ext >= 2.0) return -1;
+  const center = 0.5 * (GRAY_CHANNEL_COUNT - 1);
+  const right_ext = hi - center;
+  const left_ext = center - lo;
+  if (right_ext - left_ext >= GRAY_CORNER_CUE_ASYM_CH) return 1;
+  if (left_ext - right_ext >= GRAY_CORNER_CUE_ASYM_CH) return -1;
   return 0;
 }
 

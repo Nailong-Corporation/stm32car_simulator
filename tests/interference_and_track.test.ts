@@ -22,7 +22,11 @@ import { TrackRenderer } from '../src/track/track_renderer';
 import { LineFollowModel } from '../src/sim/line_follow';
 import { VehicleSimulator } from '../src/sim/physics';
 import { grayClassify } from '../src/sim/gray_sensor';
-import { GRAY_FORWARD_OFFSET_CM, GRAY_SENSOR_PITCH_CM } from '../src/sim/config';
+import {
+  GRAY_CENTER_INNER_MASK,
+  GRAY_FORWARD_OFFSET_CM,
+  GRAY_SENSOR_PITCH_CM,
+} from '../src/sim/config';
 import { LineState } from '../src/sim/types';
 
 function makeMockCanvas(width = 1000, height = 700): HTMLCanvasElement {
@@ -166,7 +170,8 @@ try {
     const maskOff = sim.updateSensors();
     const obsOff = grayClassify(maskOff, true, 0);
     assert.equal(obsOff.region_count, 1);
-    assert.equal(maskOff, 0x18);
+    assert.ok(Math.abs(obsOff.position) < 0.01);
+    assert.equal(maskOff & GRAY_CENTER_INNER_MASK, GRAY_CENTER_INNER_MASK);
     setInterferenceEnabled(true);
   }
   console.log('PASS: near-edge tick triggers region_count == 2 and setInterferenceEnabled toggles cleanly');

@@ -47,6 +47,7 @@ import {
   ESC_SLEW_PER_S,
   GRAY_BUS_FAULT_CONFIRM_FRAMES,
   GRAY_BUS_FAULT_TIMEOUT_MS,
+  GRAY_CENTER_CLEAR_MAX_WIDTH,
   GRAY_FORWARD_OFFSET_CM,
   HEADING_HISTORY_CAPACITY,
   HEADING_HOLD_KP_RAD_S_PER_RAD,
@@ -93,6 +94,7 @@ import {
   POST_TURN_CENTER_LIMIT,
   POST_TURN_SLOW_ACCEL_CM_S2,
   POST_TURN_UNALIGNED_SPEED_CM_S,
+  PURE_CORNER_CLEAR_CM,
   PURE_CORNER_MEMORY_CM,
   PURE_CORNER_MEMORY_MS,
   PURE_CORNER_SEARCH_MAX_CM,
@@ -2167,9 +2169,9 @@ export class LineFollowModel {
             } else if (
               stable &&
               Math.abs(obs.position) <= 1.5 &&
-              obs.white_count <= 2 &&
+              obs.white_count <= GRAY_CENTER_CLEAR_MAX_WIDTH &&
               Math.abs(this.odometry.distance_cm - this.pure_corner_armed_cm) >
-                3.0
+                PURE_CORNER_CLEAR_CM
             ) {
               this.pure_corner_dir = 0;
             }

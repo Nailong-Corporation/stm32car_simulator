@@ -30,7 +30,7 @@ import {
   LineStopReason,
   SteerInnerMode,
 } from './sim/types';
-import { CONTROL_PERIOD_S } from './sim/config';
+import { CONTROL_PERIOD_S, GRAY_CHANNEL_COUNT } from './sim/config';
 
 class App {
   private canvas: HTMLCanvasElement;
@@ -148,13 +148,13 @@ class App {
     if (!container) return;
     container.innerHTML = '';
 
-    for (let i = 0; i < 8; ++i) {
+    for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
       const node = document.createElement('div');
       node.className = 'sensor-node';
       node.id = `sensorNode_${i}`;
       node.innerHTML = `
         <div class="sensor-dot" id="sensorDot_${i}"></div>
-        <span>S${i}</span>
+        <span>${i}</span>
       `;
       container.appendChild(node);
     }
@@ -1004,8 +1004,8 @@ class App {
     const rawMask = this.vehicleSim.raw_sensor_mask;
     const obs = this.vehicleSim.follow.observation;
 
-    // 8-Sensor array dots
-    for (let i = 0; i < 8; ++i) {
+    // 16-Sensor array dots
+    for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
       const dot = document.getElementById(`sensorDot_${i}`);
       if (dot) {
         dot.className = (rawMask & (1 << i)) !== 0 ? 'sensor-dot active' : 'sensor-dot';
@@ -1027,9 +1027,9 @@ class App {
 
     const valLineMask = document.getElementById('valLineMask');
     if (valLineMask) {
-      valLineMask.textContent = `0x${rawMask.toString(16).padStart(2, '0')} (${rawMask
+      valLineMask.textContent = `0x${rawMask.toString(16).padStart(4, '0')} (${rawMask
         .toString(2)
-        .padStart(8, '0')})`;
+        .padStart(GRAY_CHANNEL_COUNT, '0')})`;
     }
 
     // Interference Hold Status

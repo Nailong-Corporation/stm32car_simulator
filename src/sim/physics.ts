@@ -8,6 +8,7 @@ import {
 import {
   CONTROL_PERIOD_S,
   LINE_CONFIRM_SAMPLES,
+  GRAY_CHANNEL_COUNT,
   GRAY_FORWARD_OFFSET_CM,
   GRAY_SENSOR_PITCH_CM,
   WHEEL_TRACK_CM,
@@ -94,7 +95,7 @@ export class VehicleSimulator {
   public follow: LineFollowModel;
   public gray_sensor: GraySensorModel = new GraySensorModel();
 
-  public sensor_pitch_cm = GRAY_SENSOR_PITCH_CM; // 1.1 cm (~7.7 cm total span)
+  public sensor_pitch_cm = GRAY_SENSOR_PITCH_CM; // 0.8 cm (12.0 cm total span for 16ch)
   public sim_time_s = 0;
   public sim_time_ms = 0;
   public trajectory: Point2D[] = [];
@@ -175,7 +176,7 @@ export class VehicleSimulator {
     const fx = Math.cos(this.pose.heading);
     const fy = Math.sin(this.pose.heading);
 
-    // Front sensor array center (12.5 cm ahead of rear axle)
+    // Front sensor array center (17.0 cm ahead of rear axle)
     const cx = this.pose.x + GRAY_FORWARD_OFFSET_CM * fx;
     const cy = this.pose.y + GRAY_FORWARD_OFFSET_CM * fy;
 
@@ -185,10 +186,11 @@ export class VehicleSimulator {
 
     let mask = 0;
     this.sensor_points = [];
+    const halfIdx = 0.5 * (GRAY_CHANNEL_COUNT - 1);
 
-    for (let i = 0; i < 8; ++i) {
-      // S0 is leftmost (-3.5), S7 is rightmost (+3.5)
-      const offset = (i - 3.5) * this.sensor_pitch_cm;
+    for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
+      // S0 is leftmost (-halfIdx), S_{N-1} is rightmost (+halfIdx)
+      const offset = (i - halfIdx) * this.sensor_pitch_cm;
       const sx = cx + offset * lx;
       const sy = cy + offset * ly;
 

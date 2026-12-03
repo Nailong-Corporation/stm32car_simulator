@@ -1,5 +1,6 @@
 import {
   WHEEL_TRACK_CM,
+  GRAY_CHANNEL_COUNT,
   GRAY_FORWARD_OFFSET_CM,
   LEFT_WHEEL_DIAMETER_CM,
 } from '../sim/config';
@@ -47,10 +48,10 @@ export class CarRenderer {
     const trackWidthPx = WHEEL_TRACK_CM * s;
     const wheelDiaPx = LEFT_WHEEL_DIAMETER_CM * s; // 25 mm
     const wheelWidthPx = 1.45 * s;
-    const sensorOffsetPx = GRAY_FORWARD_OFFSET_CM * s; // 12.5 cm
+    const sensorOffsetPx = GRAY_FORWARD_OFFSET_CM * s; // 17.0 cm
 
-    const chassisWidthPx = 14.6 * s;
-    const chassisFrontPx = Math.max(8.0 * s, (GRAY_FORWARD_OFFSET_CM - 1.3) * s); // 11.2 cm
+    const chassisWidthPx = (WHEEL_TRACK_CM + 0.6) * s; // 12.6 cm for 12 cm track
+    const chassisFrontPx = Math.max(8.0 * s, (GRAY_FORWARD_OFFSET_CM - 1.3) * s); // 15.7 cm
     const chassisRearPx = 5.4 * s;
 
     // --- Visual State Halo (GAP_HOLD / Pure Corner Search / Bus Fault) ---
@@ -104,7 +105,7 @@ export class CarRenderer {
       ctx.restore();
     }
 
-    // --- A. Forward Carbon Struts to 12.5 cm Sensor Bar ---
+    // --- A. Forward Carbon Struts to 17.0 cm Sensor Bar ---
     ctx.save();
     ctx.strokeStyle = '#38bdf8';
     ctx.fillStyle = '#0f172a';
@@ -273,9 +274,12 @@ export class CarRenderer {
     ctx.fill();
     ctx.restore();
 
-    // --- G. Front 8-Channel Gray Sensor Array Bar (at GRAY_FORWARD_OFFSET_CM = 12.5 cm) ---
+    // --- G. Front 16-Channel Gray Sensor Array Bar (at GRAY_FORWARD_OFFSET_CM = 17.0 cm, 12 cm span) ---
     ctx.save();
-    const barWPx = Math.max(9.2 * s, (7 * sim.sensor_pitch_cm + 1.6) * s);
+    const barWPx = Math.max(
+      12.8 * s,
+      ((GRAY_CHANNEL_COUNT - 1) * sim.sensor_pitch_cm + 1.4) * s
+    );
     const barHPx = 1.2 * s;
 
     ctx.fillStyle = '#0f172a';
@@ -284,8 +288,9 @@ export class CarRenderer {
     ctx.fillRect(sensorOffsetPx - barHPx / 2, -barWPx / 2, barHPx, barWPx);
     ctx.strokeRect(sensorOffsetPx - barHPx / 2, -barWPx / 2, barHPx, barWPx);
 
-    for (let i = 0; i < 8; ++i) {
-      const offsetCm = (i - 3.5) * sim.sensor_pitch_cm;
+    const halfIdx = 0.5 * (GRAY_CHANNEL_COUNT - 1);
+    for (let i = 0; i < GRAY_CHANNEL_COUNT; ++i) {
+      const offsetCm = (i - halfIdx) * sim.sensor_pitch_cm;
       const sensorY = offsetCm * s;
       const active = (sim.raw_sensor_mask & (1 << i)) !== 0;
 
@@ -297,19 +302,19 @@ export class CarRenderer {
         ctx.shadowColor = '#22c55e';
         ctx.shadowBlur = 9;
         ctx.beginPath();
-        ctx.arc(0, 0, Math.max(2.0, 0.48 * s), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(1.5, 0.34 * s), 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, Math.max(1.0, 0.24 * s), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(0.8, 0.17 * s), 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = 'rgba(100, 116, 139, 0.4)';
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
         ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.arc(0, 0, Math.max(1.7, 0.40 * s), 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(1.2, 0.28 * s), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }

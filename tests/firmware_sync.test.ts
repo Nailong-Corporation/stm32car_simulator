@@ -27,6 +27,8 @@ import {
   CONTROL_MAX_INTERVAL_MS,
   CONTROL_PERIOD_MS,
   CONTROL_PERIOD_S,
+  CORNER_ARC_CONFIRM_LAG_CM,
+  CORNER_ARC_ENTER_TOL_CM,
   CORNER_ARC_RADIUS_CM,
   ENCODER_LEFT_SIGN,
   ENCODER_RIGHT_SIGN,
@@ -38,6 +40,7 @@ import {
   ESC_PRECHARGE_TIME_S,
   GRAY_BUS_FAULT_CONFIRM_FRAMES,
   GRAY_BUS_FAULT_TIMEOUT_MS,
+  GRAY_CHANNEL_COUNT,
   GRAY_FORWARD_OFFSET_CM,
   GRAY_SENSOR_HALF_SPAN_CM,
   GRAY_SENSOR_PITCH_CM,
@@ -107,11 +110,11 @@ assert.equal(CONTROL_MAX_INTERVAL_MS, 6);
 assert.equal(SENSOR_FILTER_SAMPLES, 3);
 assert.equal(LEFT_WHEEL_DIAMETER_CM, 2.5);
 assert.equal(RIGHT_WHEEL_DIAMETER_CM, 2.5);
-assert.equal(WHEEL_TRACK_CM, 14.0);
-assert.equal(GRAY_FORWARD_OFFSET_CM, 12.5);
-assert.equal(GRAY_SENSOR_PITCH_CM, 1.1);
-assert.ok(Math.abs(GRAY_SENSOR_HALF_SPAN_CM - 3.85) < 1e-9);
-assert.ok(Math.abs(ROUTE_GATE_LOOKAHEAD_CM - 16.35) < 1e-9);
+assert.equal(WHEEL_TRACK_CM, 12.0);
+assert.equal(GRAY_FORWARD_OFFSET_CM, 17.0);
+assert.ok(Math.abs(GRAY_SENSOR_PITCH_CM - 0.8) < 1e-9);
+assert.ok(Math.abs(GRAY_SENSOR_HALF_SPAN_CM - 6.0) < 1e-9);
+assert.ok(Math.abs(ROUTE_GATE_LOOKAHEAD_CM - 23.0) < 1e-9);
 assert.equal(CORNER_ARC_RADIUS_CM, 11.5);
 assert.equal(LEFT_COUNTS_PER_WHEEL_REV, 10000.0);
 assert.equal(RIGHT_COUNTS_PER_WHEEL_REV, 10000.0);
@@ -181,8 +184,9 @@ function segsMask(
   const sx = axleX + GRAY_FORWARD_OFFSET_CM * fx;
   const sy = axleY + GRAY_FORWARD_OFFSET_CM * fy;
   let mask = 0;
-  for (let i = 0; i < 8; i++) {
-    const lat = (i - 3.5) * GRAY_SENSOR_PITCH_CM;
+  const halfIdx = 0.5 * (GRAY_CHANNEL_COUNT - 1);
+  for (let i = 0; i < GRAY_CHANNEL_COUNT; i++) {
+    const lat = (i - halfIdx) * GRAY_SENSOR_PITCH_CM;
     const cx = sx + lat * rx;
     const cy = sy + lat * ry;
     let md = 1e9;
@@ -231,7 +235,7 @@ function primeAndStart(
   let now = 0;
   for (let i = 0; i < 4; i++) {
     now += CONTROL_PERIOD_MS;
-    const obs = graySensorUpdate(gs, 0x18, false, 0);
+    const obs = graySensorUpdate(gs, 0x0180, false, 0);
     f.setImuYawRate(true, 0);
     f.updateHeadingSample(
       obs,
@@ -257,7 +261,7 @@ function primeAndStart(
   )!;
   assert.ok(scheme1 && scheme1.steps.length > 0);
   const f = new LineFollowModel(scheme1.steps, true);
-  const obs = grayClassify(0x18, true, 0);
+  const obs = grayClassify(0x0180, true, 0);
   const counts: EncoderCounts = { left: 30000, right: 30000 };
   const powerOnHeading = Math.PI;
   for (let i = 0; i < LINE_CONFIRM_SAMPLES; i++) {
@@ -465,10 +469,10 @@ function primeAndStart(
 }
 
 /* ============================================================================
- * 5) 20 ms Heading Hold Across Interference (0x00, 0xFF, 0x66, 0x55)
+ * 5) 20 ms Heading Hold Across Interference (0x0000, 0xFFFF, 0x6666, 0x5555)
  * ========================================================================== */
 {
-  for (const pat of [0x00, 0xff, 0x66, 0x55]) {
+  for (const pat of [0x0000, 0xffff, 0x6666, 0x5555]) {
     const f = new LineFollowModel([], false);
     const gs = new GraySensorModel();
     const plant = { vl: 0, vr: 0, al: 0, ar: 0, x: 0, y: 0, h: 0, c: { left: 30000, right: 30000 } };
@@ -480,7 +484,7 @@ function primeAndStart(
       const rt = f.right_target_cm_s;
       stepPlant2d(plant, lt, rt, CONTROL_PERIOD_S);
       if (k >= 57) plant.h += 0.012; // late glitch 6 ms before interference
-      const obs = graySensorUpdate(gs, 0x18, f.haveRecentPosition(now), f.reliable_position);
+      const obs = graySensorUpdate(gs, 0x0180, f.haveRecentPosition(now), f.reliable_position);
       f.setImuYawRate(true, (plant.h - prevH) / CONTROL_PERIOD_S);
       f.updateHeadingSample(obs, plant.c, now, CONTROL_PERIOD_S, k === 4, HeadingSample.HEADING_SAMPLE_OK, plant.h);
     }
@@ -504,14 +508,14 @@ function primeAndStart(
       now += CONTROL_PERIOD_MS;
       const prevH = plant.h;
       stepPlant2d(plant, f.left_target_cm_s, f.right_target_cm_s, CONTROL_PERIOD_S);
-      const obs = graySensorUpdate(gs, 0x18, f.haveRecentPosition(now), f.reliable_position);
+      const obs = graySensorUpdate(gs, 0x0180, f.haveRecentPosition(now), f.reliable_position);
       f.setImuYawRate(true, (plant.h - prevH) / CONTROL_PERIOD_S);
       f.updateHeadingSample(obs, plant.c, now, CONTROL_PERIOD_S, false, HeadingSample.HEADING_SAMPLE_OK, plant.h);
     }
     assert.equal(f.state, LineState.LINE_TRACKING);
     assert.equal(f.abnormal, false);
   }
-  console.log('PASS: 20 ms historical gyro heading hold across 0x00/0xFF/0x66/0x55');
+  console.log('PASS: 20 ms historical gyro heading hold across 0x0000/0xFFFF/0x6666/0x5555');
 }
 
 /* ============================================================================
@@ -693,7 +697,7 @@ function primeAndStart(
   for (let i = 0; i < 150; i++) {
     stepPlant2d(p, f.left_target_cm_s, f.right_target_cm_s, CONTROL_PERIOD_S);
     now += CONTROL_PERIOD_MS;
-    const obs = graySensorUpdate(gs, 0x18, true, 0);
+    const obs = graySensorUpdate(gs, 0x0180, true, 0);
     f.setImuYawRate(true, 0);
     f.updateHeadingSample(obs, p.c, now, CONTROL_PERIOD_S, false, HeadingSample.HEADING_SAMPLE_OK, p.h);
     peakTarget = Math.max(peakTarget, f.left_target_cm_s, f.right_target_cm_s);
@@ -749,54 +753,57 @@ function primeAndStart(
     { segment_length_cm: 100, junction_count: 1, action: Action.RIGHT, cruise_speed: 120, turn_speed: 50, angle_deg: 0, corner_arc_enabled: true, turn_approach_cm: 5.5 },
     { segment_length_cm: 80, junction_count: 1, action: Action.STOP, cruise_speed: 120, turn_speed: 50, angle_deg: 0, corner_arc_enabled: false, turn_approach_cm: 0 },
   ];
+  const kDist = GRAY_FORWARD_OFFSET_CM - CORNER_ARC_CONFIRM_LAG_CM;
+  const eDist = Math.max(0.0, kDist - CORNER_ARC_RADIUS_CM);
   const triggerBraking = (p: RoutePlannerModel) => {
     p.init(steps);
+    p.start_heading_rad = 0;
     p.start(0, 0);
     p.setSpeed(80, 80);
     let d = 85;
     let now = 100;
     for (let i = 0; i < 4; i++) {
       d += 0.2; now += 2;
-      p.updatePose(grayClassify(0x18, true, 0), d, 0, now, d, 0);
+      p.updatePose(grayClassify(0x0180, true, 0), d, 0, now, d, 0);
     }
     for (let i = 0; i < 6 && p.state !== RouteState.ROUTE_BRAKING; i++) {
       d += 0.2; now += 2;
-      p.updatePose(grayClassify(0xf8, true, 0), d, 0, now, d, 0);
+      p.updatePose(grayClassify(0xff80, true, 0), d, 0, now, d, 0);
     }
     assert.equal(p.state, RouteState.ROUTE_BRAKING);
     return { dConfirm: p.arc_confirm_cm, now };
   };
 
-  // Case A: 1.5 cm coast -> stays arc, zero jump
+  // Case A: 1.5 cm past E -> stays arc, zero jump
   {
     const p = new RoutePlannerModel();
     const { dConfirm, now } = triggerBraking(p);
-    let d = dConfirm + 1.5;
+    const d = dConfirm + eDist + 1.5;
     p.setSpeed(48, 48);
-    p.updatePose(grayClassify(0x18, true, 0), d, 0, now + 20, d, 0);
+    p.updatePose(grayClassify(0x0180, true, 0), d, 0, now + 20, d, 0);
     assert.equal(p.state, RouteState.ROUTE_EXECUTING);
     assert.ok(p.usesCornerArc() && p.arc_entry_override);
-    p.updatePose(grayClassify(0x18, true, 0), d + 0.1, 0, now + 22, d + 0.1, 0);
+    p.updatePose(grayClassify(0x0180, true, 0), d + 0.1, 0, now + 22, d + 0.1, 0);
     assert.ok(p.arc_active && p.arc_progress_rad < 0.05);
   }
-  // Case B: 8.0 cm coast -> pivot fallback
+  // Case B: 8.0 cm past E -> pivot fallback
   {
     const p = new RoutePlannerModel();
     const { dConfirm, now } = triggerBraking(p);
-    const d = dConfirm + 8.0;
+    const d = dConfirm + eDist + 8.0;
     p.setSpeed(48, 48);
-    p.updatePose(grayClassify(0x18, true, 0), d, 0, now + 100, d, 0);
+    p.updatePose(grayClassify(0x0180, true, 0), d, 0, now + 100, d, 0);
     assert.equal(p.state, RouteState.ROUTE_EXECUTING);
     assert.ok(!p.usesCornerArc());
     assert.equal(p.arc_disabled_reason, CornerArcDisabledReason.CORNER_ARC_DISABLED_BRAKE_OVERRUN);
   }
-  // Case C: 16.0 cm coast -> ROUTE_FAILURE_ENTRY_SPEED + recoverNavigation
+  // Case C: past K + enter_tol -> ROUTE_FAILURE_ENTRY_SPEED + recoverNavigation
   {
     const p = new RoutePlannerModel();
     const { dConfirm, now } = triggerBraking(p);
-    const d = dConfirm + 16.0;
+    const d = dConfirm + kDist + CORNER_ARC_ENTER_TOL_CM + 2.5;
     p.setSpeed(48, 48);
-    p.updatePose(grayClassify(0x18, true, 0), d, 0, now + 200, d, 0);
+    p.updatePose(grayClassify(0x0180, true, 0), d, 0, now + 200, d, 0);
     assert.equal(p.state, RouteState.ROUTE_FAILED);
     assert.equal(p.failure, RouteFailure.ROUTE_FAILURE_ENTRY_SPEED);
     assert.ok(p.recoverNavigation(d, 0, now + 200));
@@ -823,11 +830,11 @@ function primeAndStart(
       let now = 100;
       for (let i = 0; i < 4; i++) {
         d += 0.2; now += 2;
-        p.updatePose(grayClassify(0x18, true, 0), d, 0, now, d, 0);
+        p.updatePose(grayClassify(0x0180, true, 0), d, 0, now, d, 0);
       }
       for (let i = 0; i < 6 && p.state !== RouteState.ROUTE_EXECUTING; i++) {
         d += 0.2; now += 2;
-        p.updatePose(grayClassify(0xf8, true, 0), d, 0, now, d, 0);
+        p.updatePose(grayClassify(0xff80, true, 0), d, 0, now, d, 0);
       }
       assert.equal(p.state, RouteState.ROUTE_EXECUTING);
       let prevProg = 0;
@@ -974,7 +981,7 @@ function primeAndStart(
   fReject.setGrayHealth(false);
   for (let i = 0; i < 4; i++) {
     fReject.updateHeadingSample(
-      graySensorUpdate(gs, 0x18, false, 0),
+      graySensorUpdate(gs, 0x0180, false, 0),
       { left: 30000, right: 30000 },
       (i + 1) * 2,
       0.002,
@@ -995,7 +1002,7 @@ function primeAndStart(
     c.left = (30000 + ENCODER_LEFT_SIGN * Math.round(accum / CM_PER_COUNT)) & 0xffff;
     c.right = (30000 + ENCODER_RIGHT_SIGN * Math.round(accum / CM_PER_COUNT)) & 0xffff;
     now += 2;
-    f.updateHeadingSample(graySensorUpdate(gs2, 0x18, true, 0), c, now, 0.002, false, HeadingSample.HEADING_SAMPLE_OK, 0);
+    f.updateHeadingSample(graySensorUpdate(gs2, 0x0180, true, 0), c, now, 0.002, false, HeadingSample.HEADING_SAMPLE_OK, 0);
   }
   f.setGrayHealth(false);
   let sawHold = false;
@@ -1005,7 +1012,7 @@ function primeAndStart(
     c.left = (30000 + ENCODER_LEFT_SIGN * Math.round(accum / CM_PER_COUNT)) & 0xffff;
     c.right = (30000 + ENCODER_RIGHT_SIGN * Math.round(accum / CM_PER_COUNT)) & 0xffff;
     now += 2;
-    f.updateHeadingSample(graySensorUpdate(gs2, 0x18, true, 0), c, now, 0.002, false, HeadingSample.HEADING_SAMPLE_OK, 0);
+    f.updateHeadingSample(graySensorUpdate(gs2, 0x0180, true, 0), c, now, 0.002, false, HeadingSample.HEADING_SAMPLE_OK, 0);
     if (f.state === LineState.LINE_GAP_HOLD) {
       sawHold = true;
       assert.equal(f.observation.kind, GrayKind.GRAY_NONE);
@@ -1035,11 +1042,11 @@ function primeAndStart(
   let t = 100;
   for (let i = 0; i < 6; i++) {
     d += 0.2; t += 2;
-    r14.updatePose(grayClassify(0x18, true, 0), d, 0, t, d, 0);
+    r14.updatePose(grayClassify(0x0180, true, 0), d, 0, t, d, 0);
   }
   for (let i = 0; i < 6 && r14.state !== RouteState.ROUTE_FINISHED; i++) {
     d += 0.2; t += 2;
-    r14.updatePose(grayClassify(0xff, true, 0), d, 0, t, d, 0);
+    r14.updatePose(grayClassify(0xffff, true, 0), d, 0, t, d, 0);
   }
   assert.equal(r14.state, RouteState.ROUTE_FINISHED);
   assert.equal(r14.stop_pending, true);
@@ -1071,8 +1078,8 @@ function primeAndStart(
   assert.equal(esc.pulse_us, 1000);
 
   // Fork selection
-  const leftPos = graySelectForkPosition(0xc3, -1);
-  const rightPos = graySelectForkPosition(0xc3, 1);
+  const leftPos = graySelectForkPosition(0xc003, -1);
+  const rightPos = graySelectForkPosition(0xc003, 1);
   assert.ok(leftPos.valid && rightPos.valid);
   assert.ok(leftPos.position < -4 && rightPos.position > 4);
 
@@ -1098,7 +1105,7 @@ function primeAndStart(
 
   // Parser checks: macros & comments
   assert.equal(parsed.activeSchemeId, 0);
-  assert.equal(routeGrayShowsBranch(grayClassify(0x70, true, 3)), true);
-  assert.equal(routeGrayShowsBranch(grayClassify(0x18, true, 0)), false);
+  assert.equal(routeGrayShowsBranch(grayClassify(0x3f80, true, 3)), true);
+  assert.equal(routeGrayShowsBranch(grayClassify(0x0180, true, 0)), false);
   console.log('PASS: ESC ramp, fork selection, runtime switches & route_table parser');
 }

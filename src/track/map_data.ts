@@ -379,30 +379,30 @@ const v1Arcs: TrackArc[] = v1Builder.arcs.map(
 
 /**
  * 38 Image-2 roadside white interference ticks on blue_competition_v1:
- * - 14 near-edge ticks on straights (lateral = 3.50 cm, length = 3.6 cm, spacing >= 25 cm).
+ * - 14 near-edge ticks on straights (lateral = 4.20 cm, length = 3.6 cm, spacing >= 25 cm).
  * - 24 roadside ticks: straight-approach ticks at 4.9..5.2 cm; tight-curve ticks (R<=23)
- *   placed either on the inside OR outer margin >= 7.8 cm so the 12.5 cm forward sensor bar
+ *   placed either on the inside OR outer margin >= 7.8 cm so the 17.0 cm forward sensor bar
  *   stays strictly GRAY_VALID during centered curve tracking (note: outer bar swing on R=18..20
- *   is sqrt(R^2 + 12.5^2) - R ~= 3.6..3.9 cm, plus 3.85 cm sensor half-span).
+ *   plus 6.0 cm 16-ch sensor half-span).
  */
 const v1Ticks: InterferenceTick[] = [
   // 14 near-edge sensor-active ticks on straights
-  v1Builder.lineTick('tick_ne_1', 'seg_wsw_cross_1', 34.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_2', 'seg_wsw_cross_1', 62.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_3', 'seg_wsw_cross_1', 90.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_4', 'seg_wsw_cross_1', 118.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_5', 'seg_wsw_cross_1', 146.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_6', 'seg_wsw_cross_1', 174.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_1', 'seg_wsw_cross_1', 34.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_2', 'seg_wsw_cross_1', 62.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_3', 'seg_wsw_cross_1', 90.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_4', 'seg_wsw_cross_1', 118.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_5', 'seg_wsw_cross_1', 146.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_6', 'seg_wsw_cross_1', 174.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
 
-  v1Builder.lineTick('tick_ne_7', 'seg_ene_leadout', 24.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_8', 'seg_ene_leadout', 52.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_7', 'seg_ene_leadout', 24.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_8', 'seg_ene_leadout', 52.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
 
-  v1Builder.lineTick('tick_ne_9', 'seg_bottom_solid_2', 22.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_10', 'seg_bottom_solid_2', 47.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_11', 'seg_bottom_solid_2', 72.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_12', 'seg_bottom_solid_2', 97.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_13', 'seg_bottom_solid_2', 122.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  v1Builder.lineTick('tick_ne_14', 'seg_bottom_solid_2', 147.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_9', 'seg_bottom_solid_2', 22.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_10', 'seg_bottom_solid_2', 47.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_11', 'seg_bottom_solid_2', 72.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_12', 'seg_bottom_solid_2', 97.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_13', 'seg_bottom_solid_2', 122.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  v1Builder.lineTick('tick_ne_14', 'seg_bottom_solid_2', 147.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
 
   // 24 roadside ticks (placed clear of centered 12.5 cm forward sensor bar on curves & transitions)
   v1Builder.lineTick('tick_rs_1', 'seg_start_straight', 16.0, 5.6, 'left', 'roadside', 4.0, 1.7, 0.08),
@@ -567,20 +567,20 @@ f8Builder.addArc('f8_uhairpin_bl', 19.0, 180.0);
 
 const f8Ticks: InterferenceTick[] = [
   // 12 near-edge sensor-active ticks along straights
-  f8Builder.lineTick('f8_ne_1', 'f8_top', 28.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_2', 'f8_top', 60.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_3', 'f8_top', 92.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_4', 'f8_top', 124.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_5', 'f8_top', 156.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_1', 'f8_top', 28.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_2', 'f8_top', 60.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_3', 'f8_top', 92.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_4', 'f8_top', 124.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_5', 'f8_top', 156.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
 
-  f8Builder.lineTick('f8_ne_6', 'f8_wsw_cross1', 35.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_7', 'f8_wsw_cross1', 68.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_8', 'f8_wsw_cross1', 102.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_9', 'f8_wsw_cross1', 135.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_6', 'f8_wsw_cross1', 35.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_7', 'f8_wsw_cross1', 68.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_8', 'f8_wsw_cross1', 102.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_9', 'f8_wsw_cross1', 135.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
 
-  f8Builder.lineTick('f8_ne_10', 'f8_bot2', 24.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_11', 'f8_bot2', 56.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  f8Builder.lineTick('f8_ne_12', 'f8_bot2', 88.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_10', 'f8_bot2', 24.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_11', 'f8_bot2', 56.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  f8Builder.lineTick('f8_ne_12', 'f8_bot2', 88.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
 
   // 20 dense roadside ticks around U-hairpins, wavy S-bends, and crossing approaches
   f8Builder.lineTick('f8_rs_1', 'f8_start', 18.0, 5.8, 'left', 'roadside', 4.0, 1.7),
@@ -702,11 +702,11 @@ calBuilder.addLine('cal_west', 58.0); // 66 -> 124
 calBuilder.addArc('cal_arc_sw', 26.0, -90.0);
 
 const calTicks: InterferenceTick[] = [
-  calBuilder.lineTick('cal_ne_1', 'cal_north', 30.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  calBuilder.lineTick('cal_ne_2', 'cal_north', 58.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  calBuilder.lineTick('cal_ne_3', 'cal_north', 86.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
-  calBuilder.lineTick('cal_ne_4', 'cal_north', 114.0, 3.5, 'right', 'near_edge', 3.6, 1.7),
-  calBuilder.lineTick('cal_ne_5', 'cal_north', 142.0, 3.5, 'left', 'near_edge', 3.6, 1.7),
+  calBuilder.lineTick('cal_ne_1', 'cal_north', 30.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  calBuilder.lineTick('cal_ne_2', 'cal_north', 58.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  calBuilder.lineTick('cal_ne_3', 'cal_north', 86.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
+  calBuilder.lineTick('cal_ne_4', 'cal_north', 114.0, 4.2, 'right', 'near_edge', 3.6, 1.7),
+  calBuilder.lineTick('cal_ne_5', 'cal_north', 142.0, 4.2, 'left', 'near_edge', 3.6, 1.7),
   calBuilder.lineTick('cal_rs_1', 'cal_east', 29.0, 5.8, 'right', 'roadside', 4.0, 1.7),
   calBuilder.lineTick('cal_rs_2', 'cal_west', 29.0, 5.8, 'right', 'roadside', 4.0, 1.7),
   calBuilder.arcTick('cal_rs_3', 'cal_arc_ne', 0.5, 9.2, 'right', 3.8, 1.7),
