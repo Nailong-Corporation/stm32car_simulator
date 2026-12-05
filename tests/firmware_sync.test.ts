@@ -146,12 +146,16 @@ assert.equal(HEADING_HOLD_LOOKBACK_MS, 20);
 assert.equal(ROUTE_REPEAT_COUNT, 1);
 assert.equal(ROUTE_MAX_STEPS, 64);
 assert.equal(BRAKING_SAFE_DECEL_CM_S2, 350.0);
-assert.equal(LINE_FOLLOW_SPEED_NO_ESC_CM_S, 60);
-assert.equal(HOLD_SPEED_NO_ESC_CM_S, 45);
-assert.equal(AMBIGUOUS_SPEED_NO_ESC_CM_S, 60);
+assert.equal(LINE_FOLLOW_SPEED_NO_ESC_CM_S, 100);
+assert.equal(HOLD_SPEED_NO_ESC_CM_S, 80);
+assert.equal(AMBIGUOUS_SPEED_NO_ESC_CM_S, 100);
 assert.equal(LINE_FOLLOW_SPEED_ESC_CM_S, 120);
 assert.equal(HOLD_SPEED_ESC_CM_S, 100);
 assert.equal(AMBIGUOUS_SPEED_ESC_CM_S, 120);
+assert.equal(ESC_PRECHARGE_THROTTLE, 0.35);
+assert.equal(ESC_CRUISE_THROTTLE, 0.35);
+assert.equal(ESC_BRAKE_THROTTLE, 0.65);
+assert.equal(ESC_CORNER_THROTTLE, 0.65);
 console.log('PASS: 500Hz stm32-car-lite constants match firmware 1:1');
 
 /* ============================================================================

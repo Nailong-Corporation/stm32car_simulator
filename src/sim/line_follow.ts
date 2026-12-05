@@ -2046,7 +2046,7 @@ export class LineFollowModel {
         } else {
           this.pid.reset();
           const target_heading = this.route.turnExitHeadingRad();
-          const err = fastWrapRad(target_heading - this.odometry.heading_rad);
+          const err = target_heading - this.odometry.heading_rad;
           const eff_scale =
             ODOMETRY_HEADING_SCALE > 0.1 ? ODOMETRY_HEADING_SCALE : 1.0;
           const omega_full = (outer * eff_scale) / WHEEL_TRACK_CM;

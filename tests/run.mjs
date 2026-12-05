@@ -16,6 +16,7 @@ try {
   await server.ssrLoadModule('/tests/interference_and_track.test.ts');
   if (!process.argv.includes('--contract-only') && !process.argv.includes('--physics-only')) {
     await server.ssrLoadModule('/tests/full_lap.test.ts');
+    await server.ssrLoadModule('/tests/finals_2026.test.ts');
   }
 } finally {
   await server.close();

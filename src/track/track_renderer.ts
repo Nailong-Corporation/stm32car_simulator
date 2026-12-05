@@ -457,6 +457,23 @@ export class TrackRenderer {
     );
     drawVertDim(-11, 0, map.height_cm, `${map.height_cm.toFixed(1)} cm`, true);
 
+    // Optional 3x3 diamond grid cell labels (1..9)
+    const cellLabels = map.grid_cell_labels ?? [];
+    if (cellLabels.length > 0) {
+      const cellFontSize = Math.max(10, Math.min(20, 9.0 * s));
+      ctx.save();
+      ctx.font = `700 ${cellFontSize}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(155, 231, 255, 0.55)';
+      for (let i = 0; i < cellLabels.length; ++i) {
+        const c = cellLabels[i];
+        const pt = this.toScreen(c.x, c.y);
+        ctx.fillText(c.text, pt.x, pt.y);
+      }
+      ctx.restore();
+    }
+
     // Dynamic zone callout badges
     const labels = map.zone_labels ?? [];
     const titleSize = Math.max(9, Math.min(12, 2.6 * s));

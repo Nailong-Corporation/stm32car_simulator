@@ -64,6 +64,12 @@ export interface TrackZoneLabel {
   subtitle?: string;
 }
 
+export interface GridCellLabel {
+  x: number;
+  y: number;
+  text: string;
+}
+
 export interface TrackMap {
   id: string;
   name: string;
@@ -79,6 +85,9 @@ export interface TrackMap {
   interference_ticks: InterferenceTick[];
   cones: TrafficCone[];
   zone_labels?: TrackZoneLabel[];
+  grid_cell_labels?: GridCellLabel[];
+  default_scheme_id?: number;
+  visible_scheme_ids?: number[];
   recommended_route_c?: string;
 }
 
@@ -790,7 +799,11 @@ const BLUE_CALIBRATION_OVAL: TrackMap = {
 // ============================================================================
 // Preset Map Registry & Dynamic State API
 // ============================================================================
+import { FINALS_2026_A, FINALS_2026_B } from './finals_2026';
+
 export const PRESET_TRACK_MAPS: TrackMap[] = [
+  FINALS_2026_A,
+  FINALS_2026_B,
   BLUE_COMPETITION_V1,
   BLUE_FIGURE8_INTERFERENCE,
   BLUE_CALIBRATION_OVAL,
@@ -801,7 +814,7 @@ function cloneTrackMap(map: TrackMap): TrackMap {
 }
 
 const customTrackMaps = new Map<string, TrackMap>();
-let activeTrackMap: TrackMap = BLUE_COMPETITION_V1;
+let activeTrackMap: TrackMap = FINALS_2026_A;
 let lineWidthOverrideCm: number | null = null;
 let interferenceEnabled = true;
 

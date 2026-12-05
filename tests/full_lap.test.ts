@@ -252,7 +252,7 @@ try {
     );
   }
 } finally {
-  setActiveTrackMap('blue_competition_v1');
+  setActiveTrackMap('finals_2026_a');
   setLineWidthOverrideCm(null);
   setInterferenceEnabled(true);
 }

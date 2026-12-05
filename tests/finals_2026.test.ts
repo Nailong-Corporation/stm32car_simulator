@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { LineFollowModel } from '../src/sim/line_follow';
+import { VehicleSimulator } from '../src/sim/physics';
+import { parseRouteTableC } from '../src/sim/route_parser';
+import {
+  getActiveTrackMap,
+  setActiveTrackMap,
+  setInterferenceEnabled,
+  setLineWidthOverrideCm,
+} from '../src/track/map_data';
+import {
+  FINALS_2026_A,
+  FINALS_2026_A_GEOM,
+  FINALS_2026_B,
+  FINALS_2026_B_GEOM,
+  FINALS_2026_GRID_PATHS,
+  FINALS_HEIGHT_CM,
+} from '../src/track/finals_2026';
+import {
+  LineState,
+  LineStopReason,
+  RouteFailure,
+  RouteState,
+} from '../src/sim/types';
+
+// 1) Exact analytical geometry & vertical mirror symmetry verification
+{
+  assert.equal(FINALS_2026_A.segments.length, FINALS_2026_B.segments.length);
+  for (let i = 0; i < FINALS_2026_A.segments.length; i++) {
+    const a = FINALS_2026_A.segments[i];
+    const b = FINALS_2026_B.segments[i];
+    assert.equal(a.id, b.id);
+    assert.ok(Math.abs(a.p1.x - b.p1.x) < 1e-9);
+    assert.ok(Math.abs(a.p2.x - b.p2.x) < 1e-9);
+    assert.ok(Math.abs(a.p1.y + b.p1.y - FINALS_HEIGHT_CM) < 1e-9);
+    assert.ok(Math.abs(a.p2.y + b.p2.y - FINALS_HEIGHT_CM) < 1e-9);
+  }
+  assert.ok(
+    Math.abs(FINALS_2026_A.start_heading_rad + FINALS_2026_B.start_heading_rad) < 1e-9
+  );
+  // Scheme parsing & UI dropdown visibility metadata
+  const parsed = parseRouteTableC(FINALS_2026_A.recommended_route_c!);
+  assert.equal(parsed.schemes.length, 7, 'finals route_table.c must expose schemes 0..6');
+  assert.deepEqual(FINALS_2026_A.visible_scheme_ids, [1, 2, 3, 0]);
+  assert.deepEqual(FINALS_2026_B.visible_scheme_ids, [4, 5, 6, 0]);
+  assert.equal(FINALS_2026_A.default_scheme_id, 1);
+  assert.equal(FINALS_2026_B.default_scheme_id, 4);
+  console.log('PASS: finals_2026_a and finals_2026_b mirror symmetry & scheme metadata verified');
+}
+
+interface FinalsCase {
+  mapId: 'finals_2026_a' | 'finals_2026_b';
+  schemeId: number;
+  gridMode: '138' | '349' | '248';
+}
+
+const FINALS_CASES: FinalsCase[] = [
+  { mapId: 'finals_2026_a', schemeId: 1, gridMode: '138' },
+  { mapId: 'finals_2026_a', schemeId: 2, gridMode: '349' },
+  { mapId: 'finals_2026_a', schemeId: 3, gridMode: '248' },
+  { mapId: 'finals_2026_b', schemeId: 4, gridMode: '138' },
+  { mapId: 'finals_2026_b', schemeId: 5, gridMode: '349' },
+  { mapId: 'finals_2026_b', schemeId: 6, gridMode: '248' },
+];
+
+const prevMapId = getActiveTrackMap().id;
+try {
+  for (const escEnabled of [false, true]) {
+    for (const tc of FINALS_CASES) {
+      setActiveTrackMap(tc.mapId);
+      setLineWidthOverrideCm(null);
+      setInterferenceEnabled(false);
+
+      const map = getActiveTrackMap();
+      const geom = tc.mapId === 'finals_2026_a' ? FINALS_2026_A_GEOM : FINALS_2026_B_GEOM;
+      assert.ok(map.recommended_route_c, `${tc.mapId} must define recommended_route_c`);
+
+      const parsed = parseRouteTableC(map.recommended_route_c);
+      const scheme = parsed.schemes.find((s) => s.id === tc.schemeId);
+      assert.ok(
+        scheme && scheme.presetRouteEnabled && scheme.steps.length === 38,
+        `${tc.mapId} scheme ${tc.schemeId} must have 38 finals route steps`
+      );
+
+      const f = new LineFollowModel(scheme.steps, true);
+      f.route.start_x_cm = map.start_point.x;
+      f.route.start_y_cm = map.start_point.y;
+      f.route.start_heading_rad = map.start_heading_rad;
+      f.setEscEnabled(escEnabled);
+      f.setRepeatCount(1);
+      const sim = new VehicleSimulator(f);
+      sim.requestStart();
+
+      // Expected 18 grid edge midpoints in exact traversal order
+      const gridPath = FINALS_2026_GRID_PATHS[tc.gridMode].path;
+      const edgeMidpoints = [];
+      for (let k = 0; k < gridPath.length - 1; k++) {
+        const p1 = geom.grid[`${gridPath[k][0]},${gridPath[k][1]}`];
+        const p2 = geom.grid[`${gridPath[k + 1][0]},${gridPath[k + 1][1]}`];
+        edgeMidpoints.push({ x: 0.5 * (p1.x + p2.x), y: 0.5 * (p1.y + p2.y) });
+      }
+      let nextEdgeIdx = 0;
+
+      for (let tick = 0; tick < 60000; tick++) {
+        sim.step();
+
+        if (nextEdgeIdx < edgeMidpoints.length) {
+          const target = edgeMidpoints[nextEdgeIdx];
+          const dMid = Math.hypot(sim.pose.x - target.x, sim.pose.y - target.y);
+          if (dMid <= 8.0) {
+            nextEdgeIdx++;
+          }
+        }
+
+        if (
+          f.state === LineState.LINE_STOPPED ||
+          f.route.state === RouteState.ROUTE_FINISHED
+        ) {
+          break;
+        }
+      }
+
+      const finishDist = Math.hypot(
+        sim.pose.x - geom.finish_point.x,
+        sim.pose.y - geom.finish_point.y
+      );
+
+      assert.equal(
+        f.route.state,
+        RouteState.ROUTE_FINISHED,
+        `${tc.mapId} [${tc.gridMode} S${tc.schemeId} ESC=${escEnabled ? 1 : 0}] failed: route=${RouteState[f.route.state]} idx=${f.route.index}/${scheme.steps.length} fail=${RouteFailure[f.route.failure]} stop=${LineStopReason[f.stop_reason]} pose=(${sim.pose.x.toFixed(1)},${sim.pose.y.toFixed(1)}) d=${f.odometry.distance_cm.toFixed(1)} gridEdge=${nextEdgeIdx}/18`
+      );
+      assert.equal(f.route.failure, RouteFailure.ROUTE_FAILURE_NONE);
+      assert.equal(f.state, LineState.LINE_STOPPED);
+      assert.equal(f.stop_reason, LineStopReason.LINE_STOP_ROUTE_COMPLETE);
+      assert.equal(
+        nextEdgeIdx,
+        edgeMidpoints.length,
+        `${tc.mapId} [${tc.gridMode}] did not traverse all 18 ordered grid edges (got ${nextEdgeIdx}/18)`
+      );
+      assert.ok(
+        finishDist <= 25.0,
+        `${tc.mapId} [${tc.gridMode}] stopped too far from finish T-bar: ${finishDist.toFixed(1)} cm`
+      );
+
+      console.log(
+        `PASS: ${tc.mapId} Grid ${tc.gridMode} (S${tc.schemeId}, ESC=${escEnabled ? 1 : 0}) -> ROUTE_FINISHED in ${(sim.sim_time_ms / 1000).toFixed(2)}s, d=${f.odometry.distance_cm.toFixed(1)}cm, grid=18/18, finishDist=${finishDist.toFixed(1)}cm`
+      );
+    }
+  }
+} finally {
+  setActiveTrackMap(prevMapId);
+  setLineWidthOverrideCm(null);
+  setInterferenceEnabled(true);
+}

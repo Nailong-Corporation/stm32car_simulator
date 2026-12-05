@@ -1847,7 +1847,7 @@ export class RoutePlannerModel {
         s.action === Action.CUSTOM_TURN &&
         s.segment_length_cm > 0.0 &&
         bend_angle >= 15.0 &&
-        bend_angle <= 60.0 &&
+        bend_angle <= 90.0 &&
         this.targetReady(d, true);
       const bend_deflected =
         bend_gate &&

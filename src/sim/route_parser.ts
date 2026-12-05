@@ -346,38 +346,36 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
   );
   if (schemeMacroMatch) {
     activeSchemeId = parseInt(schemeMacroMatch[1], 10);
+  } else {
+    const trackSideMatch = sourceCode.match(/#define\s+ROUTE_TRACK_SIDE\s+(\d+)/);
+    const gridModeMatch = sourceCode.match(/#define\s+ROUTE_GRID_MODE\s+(\d+)/);
+    if (trackSideMatch || gridModeMatch) {
+      const side = trackSideMatch ? parseInt(trackSideMatch[1], 10) : 0;
+      const grid = gridModeMatch ? parseInt(gridModeMatch[1], 10) : 138;
+      const offset = grid === 349 ? 2 : grid === 248 ? 3 : 1;
+      activeSchemeId = (side === 1 ? 3 : 0) + offset;
+    }
   }
 
   let globalPresetRouteEnabled: boolean | undefined;
   let globalEscEnabled: boolean | undefined;
   let globalRepeatCount: number | undefined;
 
-  const schemes: ParsedScheme[] = [
-    {
-      id: 0,
-      name: '方案 0: 纯高速巡线 (PRESET_ROUTE_ENABLED=0, LADRC + 20ms航向保持)',
-      steps: [],
-      presetRouteEnabled: false,
-      defaultEscEnabled: false,
-      defaultRepeatCount: 1,
-    },
-    {
-      id: 1,
-      name: '方案 1: 全要素路径 (Y型分叉 + 六边形环岛 + 干扰穿越)',
-      steps: [],
-      presetRouteEnabled: true,
-      defaultEscEnabled: false,
-      defaultRepeatCount: 1,
-    },
-    {
-      id: 2,
-      name: '方案 2: 负压风扇极速巡线 (ESC=1, 120cm/s)',
-      steps: [],
-      presetRouteEnabled: false,
-      defaultEscEnabled: true,
-      defaultRepeatCount: 1,
-    },
-  ];
+  const hasExplicitSchemeBlocks = /#(?:el)?if\s*\(?\s*ROUTE_SCHEME_SELECT\s*==\s*\d+\s*\)?/.test(
+    sourceCode
+  );
+  const schemes: ParsedScheme[] = hasExplicitSchemeBlocks
+    ? []
+    : [
+        {
+          id: 0,
+          name: '方案 0: 纯高速巡线 (PRESET_ROUTE_ENABLED=0, LADRC + 20ms航向保持)',
+          steps: [],
+          presetRouteEnabled: false,
+          defaultEscEnabled: false,
+          defaultRepeatCount: 1,
+        },
+      ];
 
   let currentSchemeId: number | null = null;
   let inBlockComment = false;
@@ -386,8 +384,22 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
   const customSteps: RouteStep[] = [];
   const defines = new Map<string, number>();
 
+  const defaultNameForScheme = (id: number, preset: boolean, esc: boolean): string => {
+    if (!preset) {
+      return esc ? `方案 ${id}: 负压风扇纯巡线 (ESC=1)` : `方案 ${id}: 纯高速巡线 (PRESET=0)`;
+    }
+    return `方案 ${id}`;
+  };
+
   for (let i = 0; i < lines.length; ++i) {
     const line = lines[i];
+    const schemeNameTag = line.match(/(?:\/\*|\/\/)\s*SCHEME_NAME\s*:\s*(.*?)(?:\*\/|$)/i);
+    if (schemeNameTag && currentSchemeId !== null) {
+      const sc = schemes.find((s) => s.id === currentSchemeId);
+      const label = schemeNameTag[1].trim();
+      if (sc && label) sc.name = label;
+    }
+
     let code = '';
     let rest = line;
     while (rest.length > 0) {
@@ -422,21 +434,27 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
     if (!trimmed) continue;
 
     const ifMatch =
-      trimmed.match(/#if\s*\(\s*ROUTE_SCHEME_SELECT\s*==\s*(\d+)\s*\)/) ||
-      trimmed.match(/#elif\s*\(\s*ROUTE_SCHEME_SELECT\s*==\s*(\d+)\s*\)/);
+      trimmed.match(/#if\s*\(?\s*ROUTE_SCHEME_SELECT\s*==\s*(\d+)\s*\)?/) ||
+      trimmed.match(/#elif\s*\(?\s*ROUTE_SCHEME_SELECT\s*==\s*(\d+)\s*\)?/);
     if (ifMatch) {
       if (trimmed.startsWith('#if')) {
         ifDepth++;
         schemeIfDepth = ifDepth;
       }
       currentSchemeId = parseInt(ifMatch[1], 10);
+      const inlineComment = extractComment(line).replace(/^SCHEME_NAME\s*:\s*/i, '').trim();
       if (!schemes.some((sc) => sc.id === currentSchemeId)) {
         schemes.push({
           id: currentSchemeId,
-          name: `方案 ${currentSchemeId}`,
+          name: inlineComment || `方案 ${currentSchemeId}`,
           steps: [],
-          presetRouteEnabled: true,
+          presetRouteEnabled: currentSchemeId !== 0,
+          defaultEscEnabled: false,
+          defaultRepeatCount: 1,
         });
+      } else if (inlineComment) {
+        const sc = schemes.find((s) => s.id === currentSchemeId);
+        if (sc) sc.name = inlineComment;
       }
       continue;
     }
@@ -508,8 +526,8 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
   }
 
   for (const s of schemes) {
-    if (s.steps.length > 0 && globalPresetRouteEnabled !== undefined) {
-      // Keep explicit scheme presetRouteEnabled unless overridden globally
+    if (s.name === `方案 ${s.id}`) {
+      s.name = defaultNameForScheme(s.id, s.presetRouteEnabled, Boolean(s.defaultEscEnabled));
     }
   }
 

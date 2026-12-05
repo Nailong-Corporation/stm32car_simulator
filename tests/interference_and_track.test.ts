@@ -62,12 +62,13 @@ function makeMockCanvas(width = 1000, height = 700): HTMLCanvasElement {
 }
 
 try {
-  // 1) All preset maps: start point on white line, interference count, closure
+  // 1) All preset maps: default map is finals_2026_a, start points on white line, geometry & closure checks
+  assert.equal(getActiveTrackMap().id, 'finals_2026_a', 'default active track must be finals_2026_a');
   setActiveTrackMap('blue_competition_v1');
   setLineWidthOverrideCm(null);
   setInterferenceEnabled(true);
 
-  assert.ok(PRESET_TRACK_MAPS.length >= 3, 'at least 3 preset maps expected');
+  assert.ok(PRESET_TRACK_MAPS.length >= 5, 'at least 5 preset maps expected (2 finals + 3 legacy blue-mat)');
   const v1 = getActiveTrackMap();
   assert.equal(v1.id, 'blue_competition_v1');
   assert.ok(
@@ -77,7 +78,7 @@ try {
   assert.ok(TRACK_LOOP_METRICS.mainLoopLengthCm > 1500);
   assert.equal(isWhiteAt(START_POINT.x, START_POINT.y), true);
 
-  // Verify C0 loop closure < 0.01 cm on all 3 preset maps by checking each map's closed main-loop primitives
+  // Verify start_point on white line and geometry closure / mirror symmetry across all preset maps
   for (const map of PRESET_TRACK_MAPS) {
     setActiveTrackMap(map.id);
     assert.equal(
@@ -85,6 +86,14 @@ try {
       true,
       `${map.id}: isWhiteAt(start_point) must be true`
     );
+    if (map.id === 'finals_2026_a' || map.id === 'finals_2026_b') {
+      // Open-course pure-segment formal finals track (41 segments, 0 arcs)
+      assert.equal(map.width_cm, 840.0);
+      assert.equal(map.height_cm, 280.0);
+      assert.equal(map.segments.length, 41);
+      assert.equal(map.arcs.length, 0);
+      continue;
+    }
     // Main loop segments exclude crossbar / fork / hexagon detour primitives
     const loopSegs = map.segments.filter(
       (s) =>
@@ -374,7 +383,7 @@ try {
     console.log('PASS: zero hardcoded local user or worktree paths in src/ and tests/');
   }
 } finally {
-  setActiveTrackMap('blue_competition_v1');
+  setActiveTrackMap('finals_2026_a');
   setLineWidthOverrideCm(null);
   setInterferenceEnabled(true);
 }

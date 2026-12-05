@@ -1,7 +1,7 @@
 import { LineFollowModel } from '../../src/sim/line_follow';
 import { VehicleSimulator } from '../../src/sim/physics';
 import type { PhysicsParams } from '../../src/sim/vehicle_dynamics';
-import { setActiveTrackMap, setInterferenceEnabled, setLineWidthOverrideCm } from '../../src/track/map_data';
+import { getActiveTrackMap, setActiveTrackMap, setInterferenceEnabled, setLineWidthOverrideCm } from '../../src/track/map_data';
 import { buildGalleryCourse, type GalleryCase, type GalleryCourse } from '../../src/track/curve_gallery';
 import { LineState, LineStopReason, SteerInnerMode } from '../../src/sim/types';
 
@@ -36,10 +36,12 @@ export function courseFor(c: GalleryCase): GalleryCourse {
 }
 
 export function runGalleryCase(c: GalleryCase, opts: GalleryRunOptions = {}): GalleryRunResult {
+  const prevMapId = getActiveTrackMap().id;
   const course = courseFor(c);
   setActiveTrackMap(course.map);
   setLineWidthOverrideCm(null);
   setInterferenceEnabled(true);
+  try {
   const f = new LineFollowModel([], false);
   f.setInnerMode(opts.innerMode ?? SteerInnerMode.STEER_INNER_LADRC);
   f.setEscEnabled(opts.esc ?? false);
@@ -94,4 +96,7 @@ export function runGalleryCase(c: GalleryCase, opts: GalleryRunOptions = {}): Ga
     slip_entries: sim.chassis.telemetry.slip_entries,
     feature_length_cm: course.feature_length_cm,
   };
+  } finally {
+    setActiveTrackMap(prevMapId);
+  }
 }

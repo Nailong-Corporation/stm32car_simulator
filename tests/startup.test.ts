@@ -6,7 +6,9 @@ import { getActiveTrackMap, setActiveTrackMap } from '../src/track/map_data';
 import { CONTROL_PERIOD_MS, CONTROL_PERIOD_S, LINE_CONFIRM_SAMPLES } from '../src/sim/config';
 import { LineState } from '../src/sim/types';
 
+const prevMapId = getActiveTrackMap().id;
 setActiveTrackMap('blue_competition_v1');
+try {
 const parsed = parseRouteTableC(DEFAULT_ROUTE_TABLE_C);
 const scheme1 = parsed.schemes.find((s) => s.id === 1)!;
 const follow = new LineFollowModel(scheme1.steps, false);
@@ -92,3 +94,6 @@ sim.requestStart();
 for (let i = 0; i < LINE_CONFIRM_SAMPLES; i++) tick();
 assert.equal(follow.state, LineState.LINE_TRACKING);
 console.log('PASS: stable-line guard remains enforced; rejected START is not retried');
+} finally {
+  setActiveTrackMap(prevMapId);
+}

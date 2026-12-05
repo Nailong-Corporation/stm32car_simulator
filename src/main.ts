@@ -77,6 +77,17 @@ class App {
     const initialMap = getActiveTrackMap();
     this.rawSourceCode = initialMap.recommended_route_c ?? DEFAULT_ROUTE_TABLE_C;
     this.parseResult = parseRouteTableC(this.rawSourceCode);
+    if (
+      initialMap.default_scheme_id !== undefined &&
+      this.parseResult.schemes.some((s) => s.id === initialMap.default_scheme_id)
+    ) {
+      const defSc = this.parseResult.schemes.find((s) => s.id === initialMap.default_scheme_id)!;
+      this.parseResult.activeSchemeId = defSc.id;
+      this.parseResult.activeSteps = defSc.steps;
+      this.parseResult.activePresetRouteEnabled = defSc.presetRouteEnabled;
+      this.parseResult.activeEscEnabled = Boolean(defSc.defaultEscEnabled);
+      this.parseResult.activeRepeatCount = defSc.defaultRepeatCount ?? 1;
+    }
     this.configuredRepeatCount = this.parseResult.activeRepeatCount ?? 1;
 
     this.trackRenderer = new TrackRenderer(this.canvas);
@@ -85,6 +96,9 @@ class App {
       this.parseResult.activeSteps,
       this.parseResult.activePresetRouteEnabled
     );
+    this.lineFollow.route.start_x_cm = initialMap.start_point.x;
+    this.lineFollow.route.start_y_cm = initialMap.start_point.y;
+    this.lineFollow.route.start_heading_rad = initialMap.start_heading_rad;
     this.lineFollow.setEscEnabled(this.parseResult.activeEscEnabled);
     this.lineFollow.setRepeatCount(this.configuredRepeatCount);
     this.lineFollow.setInnerMode(this.currentInnerMode);
@@ -177,15 +191,26 @@ class App {
     });
   }
 
+  private getVisibleSchemes() {
+    const activeMap = getActiveTrackMap();
+    if (!this.customRouteLocked && activeMap.visible_scheme_ids && activeMap.visible_scheme_ids.length > 0) {
+      const ordered = activeMap.visible_scheme_ids
+        .map((id) => this.parseResult.schemes.find((s) => s.id === id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      if (ordered.length > 0) return ordered;
+    }
+    return this.parseResult.schemes;
+  }
+
   private updateSchemeSelectUI(): void {
     const select = document.getElementById('schemeSelect') as HTMLSelectElement | null;
     if (!select) return;
 
     select.innerHTML = '';
-    this.parseResult.schemes.forEach((sc) => {
+    this.getVisibleSchemes().forEach((sc) => {
       const opt = document.createElement('option');
       opt.value = sc.id.toString();
-      const suffix = sc.steps.length > 0 ? `${sc.steps.length}步` : '纯巡线';
+      const suffix = sc.presetRouteEnabled && sc.steps.length > 0 ? `${sc.steps.length}步` : '纯巡线';
       opt.textContent = `${sc.name} (${suffix})`;
       if (sc.id === this.parseResult.activeSchemeId) {
         opt.selected = true;
@@ -475,6 +500,10 @@ class App {
       presetEnabled,
       repeatCount
     );
+    const curMap = getActiveTrackMap();
+    this.lineFollow.route.start_x_cm = curMap.start_point.x;
+    this.lineFollow.route.start_y_cm = curMap.start_point.y;
+    this.lineFollow.route.start_heading_rad = curMap.start_heading_rad;
     this.lineFollow.setEscEnabled(escEnabled);
     this.lineFollow.setInnerMode(this.currentInnerMode);
 
@@ -490,6 +519,8 @@ class App {
   }
 
   private switchTrackMap(mapOrId: TrackMap | string): void {
+    const prevMapId = getActiveTrackMap().id;
+    const prevSchemeId = this.parseResult.activeSchemeId;
     const activeMap = setActiveTrackMap(mapOrId);
     setLineWidthOverrideCm(null);
     this.updateTrackMapSelectUI();
@@ -498,8 +529,23 @@ class App {
     if (!this.customRouteLocked) {
       this.rawSourceCode = activeMap.recommended_route_c ?? DEFAULT_ROUTE_TABLE_C;
       this.parseResult = parseRouteTableC(this.rawSourceCode);
+
+      let nextSchemeId = activeMap.default_scheme_id ?? this.parseResult.activeSchemeId;
+      // Preserve chosen 3x3 grid mode (138/349/248) or pure mode when toggling Track A <-> Track B
+      if (
+        (prevMapId === 'finals_2026_a' && activeMap.id === 'finals_2026_b') ||
+        (prevMapId === 'finals_2026_b' && activeMap.id === 'finals_2026_a')
+      ) {
+        if (prevSchemeId === 0) {
+          nextSchemeId = 0;
+        } else if (prevSchemeId >= 1 && prevSchemeId <= 3 && activeMap.id === 'finals_2026_b') {
+          nextSchemeId = prevSchemeId + 3;
+        } else if (prevSchemeId >= 4 && prevSchemeId <= 6 && activeMap.id === 'finals_2026_a') {
+          nextSchemeId = prevSchemeId - 3;
+        }
+      }
       this.updateSchemeSelectUI();
-      this.loadScheme(this.parseResult.activeSchemeId, true);
+      this.loadScheme(nextSchemeId, true);
     } else {
       this.loadScheme(this.parseResult.activeSchemeId, false);
     }

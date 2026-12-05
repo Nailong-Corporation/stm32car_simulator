@@ -140,9 +140,9 @@ export const HEADING_HOLD_MAX_YAW_RATE_RAD_S = 6.0;
 export const HEADING_HISTORY_CAPACITY = 16;
 export const HEADING_KP_CM_S_PER_RAD = 12.0;
 
-export const LINE_FOLLOW_SPEED_NO_ESC_CM_S = 60.0;
-export const HOLD_SPEED_NO_ESC_CM_S = 45.0;
-export const AMBIGUOUS_SPEED_NO_ESC_CM_S = 60.0;
+export const LINE_FOLLOW_SPEED_NO_ESC_CM_S = 100.0;
+export const HOLD_SPEED_NO_ESC_CM_S = 80.0;
+export const AMBIGUOUS_SPEED_NO_ESC_CM_S = 100.0;
 export const LINE_FOLLOW_SPEED_ESC_CM_S = 120.0;
 export const HOLD_SPEED_ESC_CM_S = 100.0;
 export const AMBIGUOUS_SPEED_ESC_CM_S = 120.0;
@@ -195,35 +195,35 @@ export const SPEED_PROFILE_TABLES: Record<number, SpeedProfileTable> = {
   [SPEED_PROFILE_STABLE]: {
     name: '稳定版 STABLE',
     line_speed_esc_cm_s: 120.0,
-    line_speed_no_esc_cm_s: 60.0,
+    line_speed_no_esc_cm_s: 100.0,
     hold_speed_esc_cm_s: 100.0,
-    hold_speed_no_esc_cm_s: 45.0,
+    hold_speed_no_esc_cm_s: 80.0,
     downforce_assumed_n: DOWNFORCE_MIN_N,
     grip_mu: 0.8 * TIRE_MU_KINETIC,
     traction_mu: 0.85 * TIRE_MU_STATIC,
-    esc_cruise_throttle: 0.85,
+    esc_cruise_throttle: 0.35,
   },
   [SPEED_PROFILE_FAST]: {
     name: '快速版 FAST',
     line_speed_esc_cm_s: 150.0,
-    line_speed_no_esc_cm_s: 75.0,
+    line_speed_no_esc_cm_s: 125.0,
     hold_speed_esc_cm_s: 120.0,
-    hold_speed_no_esc_cm_s: 55.0,
+    hold_speed_no_esc_cm_s: 100.0,
     downforce_assumed_n: 2.0,
     grip_mu: TIRE_MU_KINETIC,
     traction_mu: 0.5 * (TIRE_MU_KINETIC + TIRE_MU_STATIC),
-    esc_cruise_throttle: 0.9,
+    esc_cruise_throttle: 0.50,
   },
   [SPEED_PROFILE_EXTREME]: {
     name: '极速版 EXTREME',
     line_speed_esc_cm_s: 165.0,
-    line_speed_no_esc_cm_s: 90.0,
+    line_speed_no_esc_cm_s: 145.0,
     hold_speed_esc_cm_s: 140.0,
-    hold_speed_no_esc_cm_s: 65.0,
+    hold_speed_no_esc_cm_s: 115.0,
     downforce_assumed_n: 3.5,
     grip_mu: 0.9 * TIRE_MU_STATIC,
     traction_mu: TIRE_MU_STATIC,
-    esc_cruise_throttle: 1.0,
+    esc_cruise_throttle: 0.70,
   },
 };
 
@@ -269,11 +269,11 @@ export const ESC_ENABLED = 0;
 export const ESC_PWM_HZ = 50;
 export const ESC_MIN_US = 1000;
 export const ESC_MAX_US = 2000;
-export const ESC_PRECHARGE_THROTTLE = 0.45;
+export const ESC_PRECHARGE_THROTTLE = 0.35;
 export const ESC_PRECHARGE_TIME_S = 0.25;
-export const ESC_CRUISE_THROTTLE = 0.40;
-export const ESC_BRAKE_THROTTLE = 0.85;
-export const ESC_CORNER_THROTTLE = 0.85;
+export const ESC_CRUISE_THROTTLE = 0.35;
+export const ESC_BRAKE_THROTTLE = 0.65;
+export const ESC_CORNER_THROTTLE = 0.65;
 export const ESC_SLEW_PER_S = 3.5;
 
 /* ==================== Acceleration, Braking & Speed Envelope ==================== */
