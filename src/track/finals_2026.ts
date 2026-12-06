@@ -357,8 +357,9 @@ export const FINALS_2026_ROUTE_C = `#include "route.h"
  *   - 60° 等边三角形三处 120° 锐角折弯：使用紧凑切点枢轴（corner_arc_enabled=false, turn_approach_cm=8.0f）；
  *   - 45° 3×3 菱形九宫格（40 cm/格）：单处直穿交叉合并为 80 cm 直段（门禁 66 cm），
  *     格内所有 90° 格角使用紧凑切点枢轴（turn_approach_cm=11.5f）消除连续 5 个同向弯的圆弧累积偏角；
- *   - 右侧 8 字双复合六边形：采用无重复边直穿 S 路径（v140_top -> U5 -> U4 -> U3(+6°交叉合并) -> L1 -> L2 -> L3 -> L4），
- *     并在 L4 处以 180° 紧凑枢轴完成 15 cm 垂直发卡折返进入 720.29 cm 底边直道，最终于 10 cm 终点 T 杠停车。
+ *   - 右侧 8 字双复合多边形：采用“上环逆时针→下环顺时针”路径 B（v140_top -> U0(±150°紧凑枢轴入上环左侧) ->
+ *     U1 -> U2 -> U3(直穿) -> L5(自适应贴线过不规则折角) -> L4/ret_R(±72°紧凑枢轴入底边直道)），
+ *     彻底消除不规则多边形固定角切弯脱线与 15 cm 出口处 180° 发卡掉头探头压线干扰，最终于 10 cm 终点 T 杠停车。
  */
 
 #if (ROUTE_SCHEME_SELECT == 0) /* 方案 0: 纯高速巡线 (PRESET_ROUTE_ENABLED=0) */
@@ -402,13 +403,9 @@ const RouteStep route[] = {
     ROUTE_ARC_LEFT(    73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (L90) */
     ROUTE_ARC_LEFT(    80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (L90) */
     ROUTE_ARC_RIGHT(  133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (R90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,   72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, R72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,   72.0f, true,   0.0f), /* 32: U5 -> U4 (R72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,  -60.0f, true,   0.0f), /* 33: U4 -> U3(+6°直穿) -> L1 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,  -60.0f, true,   0.0f), /* 34: L1 -> L2 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,  -30.0f, true,   0.0f), /* 35: L2 -> L3 (L30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f,  180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡R180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f,  150.0f, false, 18.0f), /* 31: v140_top -> U0 (R150紧凑枢轴入上环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,   58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至底边直线(R58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 
 #elif (ROUTE_SCHEME_SELECT == 2) /* 方案 2: 赛道A · 九宫格349 */
@@ -447,13 +444,9 @@ const RouteStep route[] = {
     ROUTE_ARC_LEFT(    73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (L90) */
     ROUTE_ARC_LEFT(    80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (L90) */
     ROUTE_ARC_RIGHT(  133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (R90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,   72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, R72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,   72.0f, true,   0.0f), /* 32: U5 -> U4 (R72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,  -60.0f, true,   0.0f), /* 33: U4 -> U3(+6°直穿) -> L1 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,  -60.0f, true,   0.0f), /* 34: L1 -> L2 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,  -30.0f, true,   0.0f), /* 35: L2 -> L3 (L30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f,  180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡R180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f,  150.0f, false, 18.0f), /* 31: v140_top -> U0 (R150紧凑枢轴入上环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,   58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至底边直线(R58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 
 #elif (ROUTE_SCHEME_SELECT == 3) /* 方案 3: 赛道A · 九宫格248 */
@@ -492,13 +485,9 @@ const RouteStep route[] = {
     ROUTE_ARC_LEFT(    73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (L90) */
     ROUTE_ARC_LEFT(    80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (L90) */
     ROUTE_ARC_RIGHT(  133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (R90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,   72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, R72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,   72.0f, true,   0.0f), /* 32: U5 -> U4 (R72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,  -60.0f, true,   0.0f), /* 33: U4 -> U3(+6°直穿) -> L1 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,  -60.0f, true,   0.0f), /* 34: L1 -> L2 (L60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,  -30.0f, true,   0.0f), /* 35: L2 -> L3 (L30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f,  180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡R180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f,  150.0f, false, 18.0f), /* 31: v140_top -> U0 (R150紧凑枢轴入上环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,   58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至底边直线(R58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 
 #elif (ROUTE_SCHEME_SELECT == 4) /* 方案 4: 赛道B · 九宫格138 (上下对称) */
@@ -537,13 +526,9 @@ const RouteStep route[] = {
     ROUTE_ARC_RIGHT(   73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (R90) */
     ROUTE_ARC_RIGHT(   80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (R90) */
     ROUTE_ARC_LEFT(   133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (L90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,  -72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, L72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,  -72.0f, true,   0.0f), /* 32: U5 -> U4 (L72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,   60.0f, true,   0.0f), /* 33: U4 -> U3(-6°直穿) -> L1 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,   60.0f, true,   0.0f), /* 34: L1 -> L2 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,   30.0f, true,   0.0f), /* 35: L2 -> L3 (R30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f, -180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡L180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f, -150.0f, false, 18.0f), /* 31: v140_top -> U0 (L150紧凑枢轴入下环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,  -58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至顶边直线(L58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 
 #elif (ROUTE_SCHEME_SELECT == 5) /* 方案 5: 赛道B · 九宫格349 (上下对称) */
@@ -582,13 +567,9 @@ const RouteStep route[] = {
     ROUTE_ARC_RIGHT(   73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (R90) */
     ROUTE_ARC_RIGHT(   80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (R90) */
     ROUTE_ARC_LEFT(   133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (L90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,  -72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, L72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,  -72.0f, true,   0.0f), /* 32: U5 -> U4 (L72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,   60.0f, true,   0.0f), /* 33: U4 -> U3(-6°直穿) -> L1 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,   60.0f, true,   0.0f), /* 34: L1 -> L2 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,   30.0f, true,   0.0f), /* 35: L2 -> L3 (R30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f, -180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡L180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f, -150.0f, false, 18.0f), /* 31: v140_top -> U0 (L150紧凑枢轴入下环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,  -58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至顶边直线(L58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 
 #elif (ROUTE_SCHEME_SELECT == 6) /* 方案 6: 赛道B · 九宫格248 (上下对称) */
@@ -627,13 +608,9 @@ const RouteStep route[] = {
     ROUTE_ARC_RIGHT(   73.00f, 100, 55.0f),                        /* 28: jog_L_top -> jog_L_bot (R90) */
     ROUTE_ARC_RIGHT(   80.40f, 105, 55.0f),                        /* 29: jog_L_bot -> v140_bot (R90) */
     ROUTE_ARC_LEFT(   133.00f, 120, 55.0f),                        /* 30: v140_bot -> v140_top (L90) */
-    ROUTE_CUSTOM_TURN(120.00f, 120, 55.0f,  -72.0f, true,   0.0f), /* 31: v140_top -> U5 (过U0, L72圆弧) */
-    ROUTE_CUSTOM_TURN( 45.00f,  90, 55.0f,  -72.0f, true,   0.0f), /* 32: U5 -> U4 (L72圆弧) */
-    ROUTE_CUSTOM_TURN( 85.00f,  95, 55.0f,   60.0f, true,   0.0f), /* 33: U4 -> U3(-6°直穿) -> L1 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 35.00f,  85, 55.0f,   60.0f, true,   0.0f), /* 34: L1 -> L2 (R60圆弧) */
-    ROUTE_CUSTOM_TURN( 28.88f,  80, 55.0f,   30.0f, true,   0.0f), /* 35: L2 -> L3 (R30圆弧) */
-    ROUTE_CUSTOM_TURN( 25.30f,  75, 45.0f, -180.0f, false, 12.0f), /* 36: L3 -> L4 -> ret_R (15cm发卡L180枢轴) */
-    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 37: ret_R -> ret_L (720.29cm直道终点T杠停车) */
+    ROUTE_CUSTOM_TURN( 81.00f,  65, 45.0f, -150.0f, false, 18.0f), /* 31: v140_top -> U0 (L150紧凑枢轴入下环左侧U0->U1) */
+    ROUTE_CUSTOM_TURN(188.00f,  45, 45.0f,  -58.0f, false, 24.0f), /* 32: U0->U1->U2->U3(直穿)->L5(自适应贴线)->L4直接冲至顶边直线(L58紧凑枢轴ap=24) */
+    ROUTE_STOP(       700.00f, 150, 50.0f),                        /* 33: ret_R -> ret_L (720.29cm直道终点T杠停车) */
 };
 #else
 #error "Unsupported ROUTE_SCHEME_SELECT value"

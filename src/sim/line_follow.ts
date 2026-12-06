@@ -855,8 +855,14 @@ export class LineFollowModel {
     /* Pure-pursuit curvature feedforward for |position| > 1 in pure line-follow:
      * gives speed-proportional turning authority as soon as the bar sees a curve,
      * while leaving straight-line tracking (|pos| <= 1) completely undisturbed. */
-    if (!this.preset_route_enabled && Math.abs(position) > 1.0 && fwd > 20.0) {
-      const blend = Math.min(1.0, Math.abs(position) - 1.0);
+    const preview_thresh = this.preset_route_enabled ? 2.5 : 1.0;
+    const preview_ok =
+      !this.preset_route_enabled ||
+      (this.route.state === RouteState.ROUTE_FOLLOW &&
+        !this.route.search_pending &&
+        !this.route.arc_just_exited);
+    if (preview_ok && Math.abs(position) > preview_thresh && fwd > 20.0) {
+      const blend = Math.min(1.0, Math.abs(position) - preview_thresh);
       const kappa = linePreviewCurvature(position);
       const sign = position >= 0.0 ? 1.0 : -1.0;
       omega_ref = clampSym(
@@ -1094,7 +1100,6 @@ export class LineFollowModel {
     this.imu_yaw_rate_sample_valid = false;
 
     const opposite_search_edge =
-      !this.preset_route_enabled &&
       this.pure_corner_searching &&
       obs.kind === GrayKind.GRAY_VALID &&
       obs.position * this.pure_corner_dir <= -5.0;
@@ -1215,13 +1220,13 @@ export class LineFollowModel {
         Math.abs(this.odometry.distance_cm - this.abnormal_origin_cm) >=
           lost_cm);
 
+    const pure_corner_overturned =
+      (Boolean(LOST_LINE_STOP_ENABLED) || this.preset_route_enabled) &&
+      this.pure_corner_searching &&
+      Math.abs(
+        this.odometry.heading_rad - this.pure_corner_start_heading_rad
+      ) >= PURE_CORNER_SEARCH_MAX_TURN_RAD;
     if (!this.preset_route_enabled) {
-      const pure_corner_overturned =
-        Boolean(LOST_LINE_STOP_ENABLED) &&
-        this.pure_corner_searching &&
-        Math.abs(
-          this.odometry.heading_rad - this.pure_corner_start_heading_rad
-        ) >= PURE_CORNER_SEARCH_MAX_TURN_RAD;
       if (gray_loss_expired || pure_corner_overturned) {
         this.stop(LineStopReason.LINE_STOP_LOST);
         return;
@@ -1286,12 +1291,65 @@ export class LineFollowModel {
       }
 
       if (
-        gray_loss_expired &&
+        (gray_loss_expired || pure_corner_overturned) &&
         !route_owned_gray_loss &&
         !this.routeOwnsGrayLoss()
       ) {
         this.stop(LineStopReason.LINE_STOP_LOST);
         return;
+      }
+      const passing_corner_escape =
+        this.route.state === RouteState.ROUTE_CLEARING &&
+        this.route.passing_junction &&
+        !this.route.search_pending &&
+        !bar_hold_loss &&
+        !this.route.arc_just_exited &&
+        this.gray_bus_healthy &&
+        obs.kind === GrayKind.GRAY_NONE &&
+        this.pure_corner_dir !== 0 &&
+        ((now_ms - this.pure_corner_armed_ms) >>> 0) <= PURE_CORNER_MEMORY_MS &&
+        Math.abs(this.odometry.distance_cm - this.pure_corner_armed_cm) <=
+          PURE_CORNER_MEMORY_CM;
+      if (passing_corner_escape) {
+        this.route.state = RouteState.ROUTE_FOLLOW;
+        this.route.passing_junction = false;
+        this.route.exit_count = 0;
+        this.route.exit_candidate_pending = false;
+      }
+
+      if (
+        this.route.state !== RouteState.ROUTE_FOLLOW &&
+        this.route.state !== RouteState.ROUTE_CANDIDATE &&
+        !(this.route.state === RouteState.ROUTE_CLEARING && this.route.passing_junction)
+      ) {
+        this.pure_corner_searching = false;
+        this.pure_corner_dir = 0;
+      } else if (
+        !this.route.search_pending &&
+        !bar_hold_loss &&
+        !this.route.arc_just_exited &&
+        this.gray_bus_healthy &&
+        obs.kind !== GrayKind.GRAY_NONE
+      ) {
+        const cue = cornerCueDirection(obs.line_mask, obs.white_count);
+        if ((obs.kind === GrayKind.GRAY_VALID && obs.position >= 3.5) || cue > 0) {
+          this.pure_corner_dir = 1;
+          this.pure_corner_armed_ms = now_ms;
+          this.pure_corner_armed_cm = this.odometry.distance_cm;
+        } else if ((obs.kind === GrayKind.GRAY_VALID && obs.position <= -3.5) || cue < 0) {
+          this.pure_corner_dir = -1;
+          this.pure_corner_armed_ms = now_ms;
+          this.pure_corner_armed_cm = this.odometry.distance_cm;
+        } else if (
+          obs.kind === GrayKind.GRAY_VALID &&
+          stable &&
+          Math.abs(obs.position) <= 1.5 &&
+          obs.white_count <= GRAY_CENTER_CLEAR_MAX_WIDTH &&
+          Math.abs(this.odometry.distance_cm - this.pure_corner_armed_cm) >
+            PURE_CORNER_CLEAR_CM
+        ) {
+          this.pure_corner_dir = 0;
+        }
       }
 
       if (
@@ -2090,9 +2148,14 @@ export class LineFollowModel {
         this.abnormal = false;
         const pass = base_speed;
         if (
-          routeIsClearLine(this.route, obs) &&
-          stable &&
-          this.route.exit_count >= LINE_CONFIRM_SAMPLES
+          (routeIsClearLine(this.route, obs) &&
+            stable &&
+            this.route.exit_count >= LINE_CONFIRM_SAMPLES) ||
+          (this.route.passing_junction &&
+            narrow &&
+            stable &&
+            obs.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+            !routeGrayShowsBranch(obs))
         ) {
           const lineRes = this.computeTrackingSteering(
             obs.position,
@@ -2204,6 +2267,7 @@ export class LineFollowModel {
             );
           }
         } else {
+          this.pure_corner_searching = false;
           base =
             base_speed *
             (1.0 - (POSITION_CURVE_SLOWDOWN * Math.abs(obs.position)) / 7.0);
@@ -2281,7 +2345,16 @@ export class LineFollowModel {
           }
           this.abnormal_origin_cm = this.odometry.distance_cm;
         }
-        if (!this.preset_route_enabled) {
+        const allow_route_bend_search =
+          this.preset_route_enabled &&
+          (this.route.state === RouteState.ROUTE_FOLLOW ||
+            this.route.state === RouteState.ROUTE_CANDIDATE ||
+            (this.route.state === RouteState.ROUTE_CLEARING &&
+              this.route.passing_junction)) &&
+          !this.route.search_pending &&
+          !bar_hold_loss &&
+          !this.route.arc_just_exited;
+        if (!this.preset_route_enabled || allow_route_bend_search) {
           /* Start the bounded corner search on the first all-white frame after
            * a fresh one-sided cue, even if the abnormal phase began with a wide
            * / ambiguous vertex pattern. A running search survives ambiguous
@@ -2308,6 +2381,8 @@ export class LineFollowModel {
             );
             this.abnormal_origin_cm = this.odometry.distance_cm;
           }
+        } else {
+          this.pure_corner_searching = false;
         }
         this.state = LineState.LINE_GAP_HOLD;
 
@@ -2355,7 +2430,7 @@ export class LineFollowModel {
         }
 
         let correction = 0.0;
-        if (!this.preset_route_enabled && this.pure_corner_searching) {
+        if (this.pure_corner_searching) {
           const turned = this.odometry.heading_rad - this.pure_corner_start_heading_rad;
           const search_radius = cornerSearchRadius(turned);
           const fwd_meas =

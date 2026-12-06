@@ -984,7 +984,8 @@ export class RoutePlannerModel {
       !this.post_turn_slow &&
       !this.targetReady(d, true) &&
       o.white_count >= GRAY_PASS_BRANCH_MIN_WIDTH &&
-      routeGrayShowsBranch(o);
+      routeGrayShowsBranch(o) &&
+      branchSides(o) === 3;
     if (!full_bar && !pass_branch) return;
     this.bar_hold_index = this.index;
     this.bar_hold_origin_cm = d;
@@ -1866,11 +1867,16 @@ export class RoutePlannerModel {
       ) {
         history = true;
       }
-      if (fork_ready && kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE) {
+      const sharp_fork_ready =
+        s.action === Action.CUSTOM_TURN &&
+        bend_angle > 90.0 &&
+        bend_angle < 175.0 &&
+        this.targetReady(d, true);
+      if ((fork_ready || sharp_fork_ready) && kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE) {
         if (o.region_count === 2 && o.white_count >= 2) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED;
           sides = 3;
-        } else if (o.region_count === 1 && o.white_count >= GRAY_FORK_WIDE_MIN_BITS) {
+        } else if (fork_ready && o.region_count === 1 && o.white_count >= GRAY_FORK_WIDE_MIN_BITS) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
           sides =
             ((o.line_mask & GRAY_LEFT_HALF_MASK) ? 1 : 0) |

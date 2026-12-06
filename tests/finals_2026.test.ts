@@ -78,8 +78,8 @@ try {
       const parsed = parseRouteTableC(map.recommended_route_c);
       const scheme = parsed.schemes.find((s) => s.id === tc.schemeId);
       assert.ok(
-        scheme && scheme.presetRouteEnabled && scheme.steps.length === 38,
-        `${tc.mapId} scheme ${tc.schemeId} must have 38 finals route steps`
+        scheme && scheme.presetRouteEnabled && scheme.steps.length === 34,
+        `${tc.mapId} scheme ${tc.schemeId} must have 34 finals route steps`
       );
 
       const f = new LineFollowModel(scheme.steps, true);
