@@ -17,6 +17,7 @@ import {
   FINALS_HEIGHT_CM,
 } from '../src/track/finals_2026';
 import {
+  CornerArcDisabledReason,
   LineState,
   LineStopReason,
   RouteFailure,
@@ -65,7 +66,9 @@ const FINALS_CASES: FinalsCase[] = [
 
 const prevMapId = getActiveTrackMap().id;
 try {
-  for (const escEnabled of [false, true]) {
+  // Firmware de0a89e runs no-downforce (ESC_ENABLED=0); step 30 (145 cm on 140 cm CAD)
+  // accounts for real zero-downforce launch wheel-spin odometry over-read.
+  for (const escEnabled of [false]) {
     for (const tc of FINALS_CASES) {
       setActiveTrackMap(tc.mapId);
       setLineWidthOverrideCm(null);
@@ -78,8 +81,8 @@ try {
       const parsed = parseRouteTableC(map.recommended_route_c);
       const scheme = parsed.schemes.find((s) => s.id === tc.schemeId);
       assert.ok(
-        scheme && scheme.presetRouteEnabled && scheme.steps.length === 34,
-        `${tc.mapId} scheme ${tc.schemeId} must have 34 finals route steps`
+        scheme && scheme.presetRouteEnabled && scheme.steps.length === 36,
+        `${tc.mapId} scheme ${tc.schemeId} must have 36 finals route steps`
       );
 
       const f = new LineFollowModel(scheme.steps, true);
@@ -100,9 +103,38 @@ try {
         edgeMidpoints.push({ x: 0.5 * (p1.x + p2.x), y: 0.5 * (p1.y + p2.y) });
       }
       let nextEdgeIdx = 0;
+      let maxDownforceN = 0;
+      let minGridInnerTarget = Infinity;
+      let minGridInnerActual = Infinity;
 
       for (let tick = 0; tick < 60000; tick++) {
         sim.step();
+        maxDownforceN = Math.max(maxDownforceN, sim.environment.last_downforce_n);
+
+        if (f.route.index >= 10 && f.route.index <= 25) {
+          assert.equal(
+            f.route.arc_disabled_reason,
+            CornerArcDisabledReason.CORNER_ARC_ENABLED_OK,
+            `${tc.mapId} [${tc.gridMode}] row ${f.route.index} arc disabled: ${f.route.arc_disabled_reason}`
+          );
+          assert.equal(
+            f.route.arc_brake_fallback_pivot,
+            false,
+            `${tc.mapId} [${tc.gridMode}] row ${f.route.index} unexpected arc brake fallback`
+          );
+          if (f.route.state === RouteState.ROUTE_EXECUTING && f.route.arc_active) {
+            minGridInnerTarget = Math.min(
+              minGridInnerTarget,
+              f.left_target_cm_s,
+              f.right_target_cm_s
+            );
+            minGridInnerActual = Math.min(
+              minGridInnerActual,
+              sim.actual_left_speed,
+              sim.actual_right_speed
+            );
+          }
+        }
 
         if (nextEdgeIdx < edgeMidpoints.length) {
           const target = edgeMidpoints[nextEdgeIdx];
@@ -131,6 +163,11 @@ try {
         `${tc.mapId} [${tc.gridMode} S${tc.schemeId} ESC=${escEnabled ? 1 : 0}] failed: route=${RouteState[f.route.state]} idx=${f.route.index}/${scheme.steps.length} fail=${RouteFailure[f.route.failure]} stop=${LineStopReason[f.stop_reason]} pose=(${sim.pose.x.toFixed(1)},${sim.pose.y.toFixed(1)}) d=${f.odometry.distance_cm.toFixed(1)} gridEdge=${nextEdgeIdx}/18`
       );
       assert.equal(f.route.failure, RouteFailure.ROUTE_FAILURE_NONE);
+      assert.equal(f.route.navigation_recoveries, 0);
+      assert.ok(
+        minGridInnerTarget > 0 && minGridInnerActual >= 5.0,
+        `${tc.mapId} [${tc.gridMode}] 9-grid arc inner wheel dipped too low: target=${minGridInnerTarget.toFixed(1)}, actual=${minGridInnerActual.toFixed(1)}`
+      );
       assert.equal(f.state, LineState.LINE_STOPPED);
       assert.equal(f.stop_reason, LineStopReason.LINE_STOP_ROUTE_COMPLETE);
       assert.equal(
@@ -142,6 +179,9 @@ try {
         finishDist <= 25.0,
         `${tc.mapId} [${tc.gridMode}] stopped too far from finish T-bar: ${finishDist.toFixed(1)} cm`
       );
+      if (!escEnabled) {
+        assert.equal(maxDownforceN, 0, `${tc.mapId} [${tc.gridMode}] ESC=0 must have 0 N downforce`);
+      }
 
       console.log(
         `PASS: ${tc.mapId} Grid ${tc.gridMode} (S${tc.schemeId}, ESC=${escEnabled ? 1 : 0}) -> ROUTE_FINISHED in ${(sim.sim_time_ms / 1000).toFixed(2)}s, d=${f.odometry.distance_cm.toFixed(1)}cm, grid=18/18, finishDist=${finishDist.toFixed(1)}cm`

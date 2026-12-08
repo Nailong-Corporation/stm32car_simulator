@@ -4,8 +4,11 @@ import {
   RoutePlannerModel,
   cornerArcCheck,
   routeCornerArcSettleRad,
+  routeCornerArcSettleRadR,
   routeGrayShowsBranch,
+  routeStepArcRadiusCm,
 } from '../src/sim/route';
+import { FINALS_2026_ROUTE_C } from '../src/track/finals_2026';
 import {
   GraySensorModel,
   grayClassify,
@@ -29,19 +32,24 @@ import {
   CONTROL_PERIOD_S,
   CORNER_ARC_CONFIRM_LAG_CM,
   CORNER_ARC_ENTER_TOL_CM,
+  CORNER_ARC_GRID_RADIUS_CM,
   CORNER_ARC_RADIUS_CM,
   ENCODER_LEFT_SIGN,
   ENCODER_RIGHT_SIGN,
   ESC_BRAKE_THROTTLE,
   ESC_CORNER_THROTTLE,
   ESC_CRUISE_THROTTLE,
+  ESC_IDLE_US,
   ESC_MIN_US,
+  ESC_NEUTRAL_US,
   ESC_PRECHARGE_THROTTLE,
   ESC_PRECHARGE_TIME_S,
+  ESC_PWM_HZ,
   GRAY_BUS_FAULT_CONFIRM_FRAMES,
   GRAY_BUS_FAULT_TIMEOUT_MS,
   GRAY_CHANNEL_COUNT,
   GRAY_FORWARD_OFFSET_CM,
+  GRAY_HISTORY_WIDE_MIN_BITS,
   GRAY_SENSOR_HALF_SPAN_CM,
   GRAY_SENSOR_PITCH_CM,
   HEADING_HOLD_LOOKBACK_MS,
@@ -49,6 +57,7 @@ import {
   HEXAGON_ARC_RADIUS_CM,
   HOLD_SPEED_ESC_CM_S,
   HOLD_SPEED_NO_ESC_CM_S,
+  JUNCTION_EDGE_MAX_WIDTH,
   LADRC_B0,
   LADRC_WC_RAD_S,
   LADRC_WO_RAD_S,
@@ -73,9 +82,11 @@ import {
   RIGHT_WHEEL_DIAMETER_CM,
   ROUTE_GATE_LOOKAHEAD_CM,
   ROUTE_MAX_STEPS,
+  ROUTE_NO_EARLY_STRAIGHT_GATE,
   ROUTE_REPEAT_COUNT,
   SENSOR_FILTER_SAMPLES,
   STARTUP_RAMP_TIME_S,
+  TRACKING_SPEED_LEAD_CM_S,
   VEHICLE_MAX_SPEED_CM_S,
   WHEEL_TARGET_MAX_CM_S,
   WHEEL_TRACK_CM,
@@ -116,6 +127,7 @@ assert.ok(Math.abs(GRAY_SENSOR_PITCH_CM - 0.8) < 1e-9);
 assert.ok(Math.abs(GRAY_SENSOR_HALF_SPAN_CM - 6.0) < 1e-9);
 assert.ok(Math.abs(ROUTE_GATE_LOOKAHEAD_CM - 23.0) < 1e-9);
 assert.equal(CORNER_ARC_RADIUS_CM, 11.5);
+assert.equal(CORNER_ARC_GRID_RADIUS_CM, 11.5);
 assert.equal(LEFT_COUNTS_PER_WHEEL_REV, 10000.0);
 assert.equal(RIGHT_COUNTS_PER_WHEEL_REV, 10000.0);
 assert.equal(ENCODER_LEFT_SIGN, 1);
@@ -145,13 +157,20 @@ assert.equal(YAW_RATE_PID_DERIVATIVE_TAU_S, 0.004);
 assert.equal(HEADING_HOLD_LOOKBACK_MS, 20);
 assert.equal(ROUTE_REPEAT_COUNT, 1);
 assert.equal(ROUTE_MAX_STEPS, 64);
-assert.equal(BRAKING_SAFE_DECEL_CM_S2, 350.0);
+assert.equal(ROUTE_NO_EARLY_STRAIGHT_GATE, 1);
+assert.equal(BRAKING_SAFE_DECEL_CM_S2, 450.0);
+assert.equal(TRACKING_SPEED_LEAD_CM_S, 80.0);
+assert.equal(GRAY_HISTORY_WIDE_MIN_BITS, 6);
+assert.equal(JUNCTION_EDGE_MAX_WIDTH, 4);
 assert.equal(LINE_FOLLOW_SPEED_NO_ESC_CM_S, 100);
 assert.equal(HOLD_SPEED_NO_ESC_CM_S, 80);
 assert.equal(AMBIGUOUS_SPEED_NO_ESC_CM_S, 100);
 assert.equal(LINE_FOLLOW_SPEED_ESC_CM_S, 120);
 assert.equal(HOLD_SPEED_ESC_CM_S, 100);
 assert.equal(AMBIGUOUS_SPEED_ESC_CM_S, 120);
+assert.equal(ESC_PWM_HZ, 400);
+assert.equal(ESC_NEUTRAL_US, 1500);
+assert.equal(ESC_IDLE_US, 1500);
 assert.equal(ESC_PRECHARGE_THROTTLE, 0.35);
 assert.equal(ESC_CRUISE_THROTTLE, 0.35);
 assert.equal(ESC_BRAKE_THROTTLE, 0.65);
@@ -1067,9 +1086,10 @@ function primeAndStart(
  * ========================================================================== */
 {
   const esc = new EscModel();
-  assert.equal(esc.pulse_us, ESC_MIN_US);
-  assert.equal(escThrottleToUs(0), 1000);
+  assert.equal(esc.pulse_us, ESC_IDLE_US);
+  assert.equal(escThrottleToUs(0), 1500);
   assert.equal(escThrottleToUs(1), 2000);
+  assert.equal(escThrottleToUs(0, ESC_MIN_US, 2000), 1000);
   let t = 0;
   for (let i = 0; i < Math.round(ESC_PRECHARGE_TIME_S / CONTROL_PERIOD_S); i++) {
     t = esc.update(true, ESC_CRUISE_THROTTLE);
@@ -1079,7 +1099,7 @@ function primeAndStart(
   for (let i = 0; i < 150; i++) t = esc.update(true, ESC_CORNER_THROTTLE);
   assert.ok(Math.abs(t - ESC_CORNER_THROTTLE) < 0.01);
   assert.equal(esc.update(false, ESC_BRAKE_THROTTLE), 0);
-  assert.equal(esc.pulse_us, 1000);
+  assert.equal(esc.pulse_us, ESC_IDLE_US);
 
   // Fork selection
   const leftPos = graySelectForkPosition(0xc003, -1);
@@ -1111,5 +1131,111 @@ function primeAndStart(
   assert.equal(parsed.activeSchemeId, 0);
   assert.equal(routeGrayShowsBranch(grayClassify(0x3f80, true, 3)), true);
   assert.equal(routeGrayShowsBranch(grayClassify(0x0180, true, 0)), false);
-  console.log('PASS: ESC ramp, fork selection, runtime switches & route_table parser');
+
+  // Per-step arc_radius_cm validation, settle helper, parser macros & 6-scheme 9-grid check
+  assert.equal(routeStepArcRadiusCm(undefined), CORNER_ARC_RADIUS_CM);
+  assert.equal(
+    routeStepArcRadiusCm({
+      segment_length_cm: 28,
+      junction_count: 0,
+      action: Action.RIGHT,
+      cruise_speed: 55,
+      turn_speed: 55,
+      angle_deg: 0,
+      corner_arc_enabled: true,
+      turn_approach_cm: 0,
+      arc_radius_cm: 0,
+    }),
+    CORNER_ARC_RADIUS_CM
+  );
+  assert.equal(
+    routeStepArcRadiusCm({
+      segment_length_cm: 28,
+      junction_count: 0,
+      action: Action.RIGHT,
+      cruise_speed: 55,
+      turn_speed: 55,
+      angle_deg: 0,
+      corner_arc_enabled: true,
+      turn_approach_cm: 0,
+      arc_radius_cm: 10.5,
+    }),
+    10.5
+  );
+  assert.equal(
+    routeStepArcRadiusCm({
+      segment_length_cm: 28,
+      junction_count: 0,
+      action: Action.RIGHT,
+      cruise_speed: 55,
+      turn_speed: 55,
+      angle_deg: 0,
+      corner_arc_enabled: true,
+      turn_approach_cm: 0,
+      arc_radius_cm: CORNER_ARC_GRID_RADIUS_CM,
+    }),
+    CORNER_ARC_GRID_RADIUS_CM
+  );
+  assert.ok(
+    Math.abs(
+      routeCornerArcSettleRad(Math.PI * 0.5, 55) -
+        routeCornerArcSettleRadR(Math.PI * 0.5, 55, CORNER_ARC_RADIUS_CM)
+    ) < 1e-9
+  );
+  assert.ok(
+    routeCornerArcSettleRadR(Math.PI * 0.5, 80, 10.0) >=
+      routeCornerArcSettleRadR(Math.PI * 0.5, 80, 11.5)
+  );
+  // Reject invalid arc_radius_cm (<= WHEEL_TRACK_CM / 2, negative, NaN)
+  for (const badR of [-1, 5.5, 6.0, Number.NaN]) {
+    const rpBad = new RoutePlannerModel();
+    rpBad.init([
+      {
+        segment_length_cm: 28,
+        junction_count: 0,
+        action: Action.RIGHT,
+        cruise_speed: 55,
+        turn_speed: 55,
+        angle_deg: 0,
+        corner_arc_enabled: true,
+        turn_approach_cm: 0,
+        arc_radius_cm: badR,
+      },
+      {
+        segment_length_cm: 40,
+        junction_count: 0,
+        action: Action.STOP,
+        cruise_speed: 60,
+        turn_speed: 50,
+        angle_deg: 0,
+        corner_arc_enabled: false,
+        turn_approach_cm: 0,
+        arc_radius_cm: 0,
+      },
+    ]);
+    assert.equal(rpBad.valid, false, `arc_radius_cm=${badR} must be rejected`);
+  }
+  // Parse ROUTE_ARC_LEFT_R / ROUTE_ARC_RIGHT_R and verify all 6 finals schemes rows 10..25
+  const finalsParsed = parseRouteTableC(FINALS_2026_ROUTE_C);
+  for (const sid of [1, 2, 3, 4, 5, 6]) {
+    const sc = finalsParsed.schemes.find((x) => x.id === sid)!;
+    assert.ok(sc && sc.steps.length === 36, `scheme ${sid} must have 36 steps`);
+    const rp = new RoutePlannerModel();
+    rp.init(sc.steps);
+    assert.equal(rp.valid, true, `scheme ${sid} must init valid`);
+    for (let i = 10; i <= 25; i++) {
+      const step = sc.steps[i];
+      const next = sc.steps[i + 1];
+      assert.equal(step.corner_arc_enabled, true, `S${sid} row ${i} arc enabled`);
+      assert.equal(step.arc_radius_cm, CORNER_ARC_GRID_RADIUS_CM, `S${sid} row ${i} R=11.5`);
+      const chk = cornerArcCheck(step, next);
+      assert.equal(chk.ok, true, `S${sid} row ${i} cornerArcCheck ok`);
+      assert.equal(
+        chk.reason,
+        CornerArcDisabledReason.CORNER_ARC_ENABLED_OK,
+        `S${sid} row ${i} disabled_reason == 0`
+      );
+    }
+  }
+  console.log('PASS: ESC ramp, fork selection, runtime switches, per-step arc_radius_cm & route_table parser');
 }

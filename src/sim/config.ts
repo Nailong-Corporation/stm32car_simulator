@@ -20,7 +20,7 @@ export const GRAY_BRANCH_MIN_OUTER_BITS = 3;
 export const GRAY_JUNCTION_MIN_BITS = 5;
 export const GRAY_JUNCTION_WIDE_MIN_BITS = 7;
 export const GRAY_PASS_BRANCH_MIN_WIDTH = 7;
-export const GRAY_HISTORY_WIDE_MIN_BITS = 9;
+export const GRAY_HISTORY_WIDE_MIN_BITS = 6;
 export const GRAY_FORK_WIDE_MIN_BITS = 5;
 export const GRAY_FORK_NARROW_MAX_WIDTH = 3;
 export const GRAY_CENTER_CLEAR_MAX_WIDTH = 4;
@@ -73,12 +73,15 @@ export const MOTOR_PWM_LIMIT = 255.0;
 export const PID_INTEGRAL_LIMIT = 20.0;
 export const PID_DERIVATIVE_TAU_S = 0.010;
 
-/* Simulator motor/chassis plant parameters (lightweight <200g car) */
+/* Simulator motor/chassis plant parameters (lightweight <200g car).
+ * MOTOR_MAX_DECEL_CM_S2 represents TB6612 active short-brake wheel torque cap;
+ * actual ground braking is bounded by ChassisDynamics Coulomb tire friction
+ * (~463 cm/s^2 at ESC=0, matching firmware de0a89e BRAKING_SAFE_DECEL_CM_S2=450). */
 export const MOTOR_RESPONSE_TAU_S = 0.040;
 export const MOTOR_COAST_TAU_S = 0.350;
 export const MOTOR_BRAKE_TAU_S = 0.045;
 export const MOTOR_MAX_ACCEL_CM_S2 = 1200.0;
-export const MOTOR_MAX_DECEL_CM_S2 = 260.0;
+export const MOTOR_MAX_DECEL_CM_S2 = 700.0;
 export const MOTOR_REVERSE_BRAKE_DECEL_CM_S2 = 900.0;
 
 /* Stall & Reverse Protection */
@@ -154,6 +157,9 @@ export const AMBIGUOUS_SPEED_CM_S = AMBIGUOUS_SPEED_NO_ESC_CM_S;
 
 export const INTERFERENCE_TIMEOUT_MS = 400;
 export const INTERFERENCE_MAX_DISTANCE_CM = 15.0;
+export const START_LINE_SEEK_SPEED_CM_S = HOLD_SPEED_CM_S;
+export const START_LINE_SEEK_TIMEOUT_MS = 3000;
+export const START_LINE_SEEK_MAX_CM = 80.0;
 export const POSE_BOUNDED_LOSS_MS = 2000;
 export const POSE_BOUNDED_LOSS_CM = 30.0;
 
@@ -266,9 +272,12 @@ export const CURVE_GOVERNOR_SPEED_FLOOR_CM_S = 20.0;
 
 /* ==================== ESC Suction Fan ==================== */
 export const ESC_ENABLED = 0;
-export const ESC_PWM_HZ = 50;
+export const ESC_PWM_HZ = 400;
+export const ESC_BIDIRECTIONAL = 1;
 export const ESC_MIN_US = 1000;
+export const ESC_NEUTRAL_US = 1500;
 export const ESC_MAX_US = 2000;
+export const ESC_IDLE_US = ESC_BIDIRECTIONAL ? ESC_NEUTRAL_US : ESC_MIN_US;
 export const ESC_PRECHARGE_THROTTLE = 0.35;
 export const ESC_PRECHARGE_TIME_S = 0.25;
 export const ESC_CRUISE_THROTTLE = 0.35;
@@ -279,7 +288,7 @@ export const ESC_SLEW_PER_S = 3.5;
 /* ==================== Acceleration, Braking & Speed Envelope ==================== */
 export const STARTUP_RAMP_TIME_S = 0.30;
 export const TARGET_RISE_CM_S2 = 1000.0;
-export const TRACKING_SPEED_LEAD_CM_S = 45.0;
+export const TRACKING_SPEED_LEAD_CM_S = 80.0;
 
 export const TURN_APPROACH_SLOWDOWN_ENABLED = 1;
 export const TURN_EXIT_ACCEL_ENABLED = 1;
@@ -292,7 +301,7 @@ export const POST_TURN_ALIGNED_YAW_RATE_RAD_S = 0.50;
 
 export const BRAKING_ACCEL_FILTER_TAU_S = 0.080;
 export const BRAKING_CALIBRATION_CONFIRMED = 1;
-export const BRAKING_SAFE_DECEL_CM_S2 = 350.0;
+export const BRAKING_SAFE_DECEL_CM_S2 = 450.0;
 export const BRAKING_DISTANCE_MARGIN_CM = 2.0;
 export const BRAKING_TARGET_JERK_CM_S3 = 12000.0;
 export const BRAKING_ENVELOPE_MARGIN_CM = 4.0;
@@ -320,6 +329,7 @@ export const CORNER_MAX_HALF_RATIO = 0.8;
 export const CORNER_HEADING_KP = 8.0;
 
 export const CORNER_ARC_RADIUS_CM = 11.5;
+export const CORNER_ARC_GRID_RADIUS_CM = 11.5;
 export const CORNER_ARC_SPEED_CM_S = 80.0;
 export const CORNER_ARC_HEADING_KP = 28.0;
 export const CORNER_ARC_RADIAL_KP = 0.16;
@@ -353,7 +363,7 @@ export const JUNCTION_EARLY_CONFIRM_SAMPLES = 2;
 export const JUNCTION_EARLY_CONFIRM_CM = 0.05;
 export const JUNCTION_EDGE_CONFIRM_SAMPLES = 4;
 export const JUNCTION_EDGE_CONFIRM_CM = 0.15;
-export const JUNCTION_EDGE_MAX_WIDTH = 6;
+export const JUNCTION_EDGE_MAX_WIDTH = 4;
 export const JUNCTION_SMOOTH_POSITION_STEP = 2.0;
 export const JUNCTION_CONFIRM_TIMEOUT_MS = 100;
 export const JUNCTION_CENTER_MEMORY_MS = 250;
@@ -403,6 +413,7 @@ export const FORK_PASS_MIN_CM = 4.0;
 export const FORK_PASS_MAX_CM = 45.0;
 
 /* ==================== Route Navigation & Generic INS Roundabout ==================== */
+export const ROUTE_NO_EARLY_STRAIGHT_GATE = 1;
 export const ROUTE_MAX_STEPS = 64;
 export const ROUTE_START_X_CM = 0.0;
 export const ROUTE_START_Y_CM = 110.0;

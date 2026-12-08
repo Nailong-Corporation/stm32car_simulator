@@ -105,6 +105,8 @@ import {
   REVERSE_BRAKE_MARGIN_CM_S,
   REVERSE_BRAKE_MIN_CRUISE_CM_S,
   ROUTE_WAYPOINT_MARGIN_CM,
+  START_LINE_SEEK_MAX_CM,
+  START_LINE_SEEK_TIMEOUT_MS,
   STARTUP_RAMP_TIME_S,
   STEER_YAW_FF_CM_S_PER_RAD_S,
   STEERING_FEEDBACK_MIN_CM_S,
@@ -125,7 +127,7 @@ import { OdometryModel, defaultOdometryCalibration } from './odometry';
 import {
   RoutePlannerModel,
   routeActionIsFork,
-  routeCornerArcSettleRad,
+  routeCornerArcSettleRadR,
   routeGrayShowsBranch,
   routeIsClearLine,
   routeIsNarrowLine,
@@ -241,6 +243,9 @@ export class LineFollowModel {
 
   public have_reliable = false;
   public abnormal = false;
+  public start_line_seeking = false;
+  public start_seek_ms = 0;
+  public start_seek_distance_cm = 0;
   public valid_count = 0;
   public single_line_count = 0;
   public reliable_position = 0;
@@ -534,6 +539,9 @@ export class LineFollowModel {
 
     this.have_reliable = false;
     this.abnormal = false;
+    this.start_line_seeking = false;
+    this.start_seek_ms = 0;
+    this.start_seek_distance_cm = 0;
     this.valid_count = 0;
     this.single_line_count = 0;
     this.reliable_position = 0;
@@ -617,11 +625,14 @@ export class LineFollowModel {
     this.held_pwm_correction = 0;
     this.have_reliable = false;
     this.abnormal = false;
+    this.start_line_seeking = false;
+    this.start_seek_distance_cm = 0;
     this.valid_count = 0;
     this.single_line_count = 0;
     this.gray_fault_streak = 0;
     this.pure_corner_dir = 0;
     this.pure_corner_searching = false;
+    this.pure_corner_start_speed_cm_s = 0;
     this.headingHistoryReset();
     this.pid.reset();
     this.inner_yaw.reset();
@@ -633,12 +644,12 @@ export class LineFollowModel {
     }
   }
 
-  private startAllowed(stable: boolean): boolean {
+  private startAllowed(): boolean {
     if (lockedStopReason(this.stop_reason)) {
       this.start_result = LineStartResult.LINE_START_REJECTED_FAULT;
       return false;
     }
-    if (!stable) {
+    if (!this.gray_bus_healthy) {
       this.start_result = LineStartResult.LINE_START_REJECTED_LINE;
       return false;
     }
@@ -652,7 +663,9 @@ export class LineFollowModel {
       s === RouteState.ROUTE_BRAKING ||
       s === RouteState.ROUTE_RECOVERING ||
       s === RouteState.ROUTE_EXECUTING ||
-      s === RouteState.ROUTE_CLEARING
+      s === RouteState.ROUTE_CLEARING ||
+      ((s === RouteState.ROUTE_FOLLOW || s === RouteState.ROUTE_CANDIDATE) &&
+        this.route.isInsStraightPush())
     );
   }
 
@@ -1077,6 +1090,20 @@ export class LineFollowModel {
       return;
     }
 
+    if (this.start_line_seeking) {
+      this.start_seek_distance_cm += Math.abs(this.odometry.distance_cm);
+      this.odometry.distance_cm = 0.0;
+      this.odometry.left_distance_cm = 0.0;
+      this.odometry.right_distance_cm = 0.0;
+      this.odometry.sensor_distance_cm = 0.0;
+      this.odometry.x_cm = 0.0;
+      this.odometry.y_cm = 0.0;
+      const c_h = Math.cos(this.odometry.heading_rad);
+      const s_h = Math.sin(this.odometry.heading_rad);
+      this.odometry.sensor_x_cm = GRAY_FORWARD_OFFSET_CM * c_h;
+      this.odometry.sensor_y_cm = GRAY_FORWARD_OFFSET_CM * s_h;
+    }
+
     if (heading_primed) {
       const rate = (this.odometry.heading_rad - previous_heading) / dt;
       const alpha = dt / (JUNCTION_YAW_FILTER_TAU_S + dt);
@@ -1125,7 +1152,7 @@ export class LineFollowModel {
       this.state === LineState.LINE_IDLE ||
       this.state === LineState.LINE_STOPPED
     ) {
-      if (!start_request || !this.startAllowed(start_stable)) return;
+      if (!start_request || !this.startAllowed()) return;
       if (this.preset_route_enabled) {
         if (!this.route.valid) {
           this.stop(LineStopReason.LINE_STOP_ROUTE);
@@ -1144,13 +1171,32 @@ export class LineFollowModel {
         this.odometry.y_cm = 0.0;
         this.odometry.sensor_x_cm = GRAY_FORWARD_OFFSET_CM;
         this.odometry.sensor_y_cm = 0.0;
+        if (!start_stable) {
+          this.odometry.distance_cm = 0.0;
+          this.odometry.left_distance_cm = 0.0;
+          this.odometry.right_distance_cm = 0.0;
+          this.odometry.sensor_distance_cm = 0.0;
+        }
         this.route.start(this.odometry.distance_cm, now_ms);
+      } else if (!start_stable) {
+        this.odometry.distance_cm = 0.0;
+        this.odometry.left_distance_cm = 0.0;
+        this.odometry.right_distance_cm = 0.0;
+        this.odometry.sensor_distance_cm = 0.0;
+        this.odometry.x_cm = 0.0;
+        this.odometry.y_cm = 0.0;
       }
       this.start_result = LineStartResult.LINE_START_ACCEPTED;
-      this.state = LineState.LINE_TRACKING;
+      this.start_line_seeking = !start_stable;
+      this.start_seek_ms = now_ms;
+      this.start_seek_distance_cm = 0.0;
+      this.hold_heading_rad = this.odometry.heading_rad;
+      this.state = this.start_line_seeking
+        ? LineState.LINE_GAP_HOLD
+        : LineState.LINE_TRACKING;
       this.stop_reason = LineStopReason.LINE_STOP_NONE;
       this.last_reliable_ms = now_ms;
-      this.have_reliable = true;
+      this.have_reliable = start_stable;
       this.abnormal = false;
       this.base = 0.0;
       this.startup_elapsed_s = 0.0;
@@ -1174,6 +1220,84 @@ export class LineFollowModel {
       this.inner_yaw.reset();
       this.speed.reset();
       this.esc.stop();
+    }
+
+    if (this.start_line_seeking) {
+      if (narrow && stable) {
+        this.start_line_seeking = false;
+        this.have_reliable = true;
+        this.last_reliable_ms = now_ms;
+        this.reliable_position = obs.position;
+        this.abnormal = false;
+        this.braking_active = false;
+        this.braking_speed_primed = false;
+        this.braking_reverse_ms = 0;
+        this.braking_reverse_active = false;
+        this.headingHistoryReset();
+        this.pid.reset();
+        if (this.preset_route_enabled) {
+          this.route.start(this.odometry.distance_cm, now_ms);
+        }
+      } else {
+        if (
+          (Boolean(LOST_LINE_STOP_ENABLED) || this.preset_route_enabled) &&
+          (((now_ms - this.start_seek_ms) >>> 0) >= START_LINE_SEEK_TIMEOUT_MS ||
+            this.start_seek_distance_cm >= START_LINE_SEEK_MAX_CM)
+        ) {
+          this.stop(LineStopReason.LINE_STOP_LOST);
+          return;
+        }
+        this.state = LineState.LINE_GAP_HOLD;
+        this.abnormal = false;
+        const seek_profile = this.profile;
+        const launch_speed = Math.min(
+          this.preset_route_enabled
+            ? this.route.cruiseSpeed()
+            : seek_profile.line_speed_cm_s,
+          seek_profile.hold_speed_cm_s
+        );
+        const holdRes = this.computeHeadingHoldSteering(
+          this.hold_heading_rad,
+          0.0,
+          launch_speed,
+          dt
+        );
+        if (!holdRes.success) {
+          this.stop(LineStopReason.LINE_STOP_FAULT);
+          return;
+        }
+        this.outerTargets(launch_speed, holdRes.output, dt);
+        this.speed.traction_accel_cm_s2 = this.preset_route_enabled
+          ? 0.0
+          : seek_profile.traction_accel_cm_s2;
+        const speedRes = this.speed.updateDecel(
+          this.left_target_cm_s,
+          this.right_target_cm_s,
+          this.odometry.left_speed_cm_s,
+          this.odometry.right_speed_cm_s,
+          dt,
+          false,
+          false
+        );
+        if (!speedRes.success) {
+          this.stop(LineStopReason.LINE_STOP_ENCODER);
+          return;
+        }
+        this.command = speedRes.command;
+        if (this.esc_enabled) {
+          this.esc.update(
+            true,
+            this.recommendedEscThrottle(),
+            ESC_PRECHARGE_THROTTLE,
+            ESC_PRECHARGE_TIME_S,
+            ESC_SLEW_PER_S,
+            dt
+          );
+        } else {
+          this.esc.stop();
+        }
+        return;
+      }
     }
 
     const bar_hold_loss =
@@ -1793,6 +1917,32 @@ export class LineFollowModel {
           this.correction =
             0.5 * (this.left_target_cm_s - this.right_target_cm_s);
         }
+      } else if (
+        (this.route.state === RouteState.ROUTE_FOLLOW ||
+          this.route.state === RouteState.ROUTE_CANDIDATE) &&
+        this.route.isInsStraightPush()
+      ) {
+        handled_by_route = true;
+        this.state = LineState.LINE_JUNCTION;
+        this.abnormal = false;
+        this.have_reliable = true;
+        this.last_reliable_ms = now_ms;
+        this.pid.reset();
+        const ins_speed = Math.min(
+          base_speed,
+          Math.min(step.turn_speed, WHEEL_TARGET_MAX_CM_S)
+        );
+        const holdRes = this.computeHeadingHoldSteering(
+          this.route.line_exit_heading_rad,
+          0.0,
+          ins_speed,
+          dt
+        );
+        if (!holdRes.success) {
+          this.stop(LineStopReason.LINE_STOP_FAULT);
+          return;
+        }
+        this.straightTargets(ins_speed, holdRes.output, dt);
       } else if (fork_track_ok) {
         handled_by_route = true;
         const fork_pos = fork_sel.position;
@@ -2022,11 +2172,12 @@ export class LineFollowModel {
           }
           const yaw_scale =
             ODOMETRY_HEADING_SCALE > 0.1 ? ODOMETRY_HEADING_SCALE : 1.0;
+          const arc_r = this.route.arcRadiusCm();
           const exit_heading = this.route.arc_base_heading_rad + target;
           const rem_err =
             (exit_heading - this.odometry.heading_rad) * direction;
-          const omega_nom = axle / CORNER_ARC_RADIUS_CM;
-          const settle_rad = routeCornerArcSettleRad(target, axle);
+          const omega_nom = axle / arc_r;
+          const settle_rad = routeCornerArcSettleRadR(target, axle, arc_r);
           const in_settle = this.route.arc_active && rem_err < settle_rad;
           const blend = !this.route.arc_active
             ? 0.0
@@ -2070,10 +2221,19 @@ export class LineFollowModel {
               differential = direction * min_diff;
             }
           }
-          const nom_ff =
-            (axle * WHEEL_TRACK_CM) / (2.0 * CORNER_ARC_RADIUS_CM * yaw_scale);
+          const nom_ff = (axle * WHEEL_TRACK_CM) / (2.0 * arc_r * yaw_scale);
+          const max_diff_ratio =
+            arc_r < CORNER_ARC_RADIUS_CM - 0.05
+              ? Math.max(
+                  CORNER_ARC_MAX_DIFF_RATIO,
+                  Math.min(
+                    0.92,
+                    WHEEL_TRACK_CM / (2.0 * arc_r * yaw_scale) + 0.12
+                  )
+                )
+              : CORNER_ARC_MAX_DIFF_RATIO;
           const max_pos_diff = Math.min(
-            CORNER_ARC_MAX_DIFF_RATIO * axle,
+            max_diff_ratio * axle,
             nom_ff + CORNER_ARC_MAX_EXTRA_DIFF_CM_S
           );
           const max_neg_diff = in_settle ? 0.45 * axle : max_pos_diff;
@@ -2345,16 +2505,8 @@ export class LineFollowModel {
           }
           this.abnormal_origin_cm = this.odometry.distance_cm;
         }
-        const allow_route_bend_search =
-          this.preset_route_enabled &&
-          (this.route.state === RouteState.ROUTE_FOLLOW ||
-            this.route.state === RouteState.ROUTE_CANDIDATE ||
-            (this.route.state === RouteState.ROUTE_CLEARING &&
-              this.route.passing_junction)) &&
-          !this.route.search_pending &&
-          !bar_hold_loss &&
-          !this.route.arc_just_exited;
-        if (!this.preset_route_enabled || allow_route_bend_search) {
+        const allow_route_bend_search = !this.preset_route_enabled;
+        if (allow_route_bend_search) {
           /* Start the bounded corner search on the first all-white frame after
            * a fresh one-sided cue, even if the abnormal phase began with a wide
            * / ambiguous vertex pattern. A running search survives ambiguous
@@ -2581,7 +2733,9 @@ export class LineFollowModel {
     }
 
     /* Traction budget is enforced inside the speed loop (reference slew). */
-    this.speed.traction_accel_cm_s2 = profile.traction_accel_cm_s2;
+    this.speed.traction_accel_cm_s2 = this.preset_route_enabled
+      ? 0.0
+      : profile.traction_accel_cm_s2;
 
     const speedRes = this.speed.updateDecel(
       this.left_target_cm_s,
@@ -2632,6 +2786,11 @@ export class LineFollowModel {
       this.state === LineState.LINE_STOPPED
     ) {
       return 0.0;
+    }
+    if (this.start_line_seeking) {
+      return this.preset_route_enabled
+        ? ESC_CRUISE_THROTTLE
+        : this.profile.esc_cruise_throttle;
     }
     if (this.preset_route_enabled) {
       if (

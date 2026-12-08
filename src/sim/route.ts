@@ -35,6 +35,7 @@ import {
   GRAY_BRANCH_MIN_OUTER_BITS,
   GRAY_CENTER_INNER_MASK,
   GRAY_CENTER_MASK,
+  GRAY_CHANNEL_COUNT,
   GRAY_FORK_WIDE_MIN_BITS,
   GRAY_FORWARD_OFFSET_CM,
   GRAY_HISTORY_WIDE_MIN_BITS,
@@ -93,6 +94,7 @@ import {
   ROUTE_CLEAR_POSE_CM,
   ROUTE_GATE_LOOKAHEAD_CM,
   ROUTE_MAX_STEPS,
+  ROUTE_NO_EARLY_STRAIGHT_GATE,
   ROUTE_REPEAT_COUNT,
   ROUTE_START_HEADING_RAD,
   ROUTE_START_X_CM,
@@ -158,16 +160,26 @@ function emptyHexagon(): HexagonNavigation {
   };
 }
 
+export function routeStepArcRadiusCm(s?: RouteStep): number {
+  return s &&
+    s.arc_radius_cm !== undefined &&
+    Number.isFinite(s.arc_radius_cm) &&
+    s.arc_radius_cm > 0.0
+    ? s.arc_radius_cm
+    : CORNER_ARC_RADIUS_CM;
+}
+
 export function cornerArcCheck(
   s: RouteStep | undefined,
   next?: RouteStep
 ): { ok: boolean; reason: CornerArcDisabledReason } {
   let reason = CornerArcDisabledReason.CORNER_ARC_ENABLED_OK;
   let ok = true;
+  const R = routeStepArcRadiusCm(s);
   if (!s || !s.corner_arc_enabled) {
     reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_CONFIG;
     ok = false;
-  } else if (!(CORNER_ARC_RADIUS_CM > WHEEL_TRACK_CM * 0.5)) {
+  } else if (!(Number.isFinite(R) && R > WHEEL_TRACK_CM * 0.5)) {
     reason = CornerArcDisabledReason.CORNER_ARC_DISABLED_RADIUS;
     ok = false;
   } else {
@@ -185,7 +197,7 @@ export function cornerArcCheck(
       ok = false;
     }
     if (ok) {
-      const leg = 2.0 * CORNER_ARC_RADIUS_CM * Math.tan(0.5 * Math.min(turn_rad, 2.6));
+      const leg = 2.0 * R * Math.tan(0.5 * Math.min(turn_rad, 2.6));
       if (
         next &&
         next.segment_length_cm > 0.0 &&
@@ -204,18 +216,35 @@ export function cornerArcRow(s: RouteStep | undefined, next?: RouteStep): boolea
   return cornerArcCheck(s, next).ok;
 }
 
-export function routeCornerArcSettleRad(
+export function routeCornerArcSettleRadR(
   target_rad: number,
-  axle_speed_cm_s: number
+  axle_speed_cm_s: number,
+  radius_cm: number
 ): number {
   const target = Math.abs(target_rad);
   if (target <= 0.0) return CORNER_ARC_SETTLE_RAD;
   const yaw_scale = ODOMETRY_HEADING_SCALE > 0.1 ? ODOMETRY_HEADING_SCALE : 1.0;
-  const R = CORNER_ARC_RADIUS_CM > 0.1 ? CORNER_ARC_RADIUS_CM : 11.5;
+  const R =
+    Number.isFinite(radius_cm) && radius_cm > 0.1
+      ? radius_cm
+      : CORNER_ARC_RADIUS_CM > 0.1
+      ? CORNER_ARC_RADIUS_CM
+      : 11.5;
   const omega_nom = Math.max(0.0, axle_speed_cm_s) / R;
   const dyn =
     (omega_nom * omega_nom) / (2.0 * CORNER_ARC_SETTLE_ACCEL_RAD_S2 * yaw_scale);
   return Math.min(0.65 * target, Math.max(CORNER_ARC_SETTLE_RAD, dyn));
+}
+
+export function routeCornerArcSettleRad(
+  target_rad: number,
+  axle_speed_cm_s: number
+): number {
+  return routeCornerArcSettleRadR(
+    target_rad,
+    axle_speed_cm_s,
+    CORNER_ARC_RADIUS_CM
+  );
 }
 
 export function routeIsNarrowLine(o: GrayObservation): boolean {
@@ -465,6 +494,7 @@ export class RoutePlannerModel {
   public pose_axle_y_cm = 0;
   public post_turn_slow = false;
   public post_turn_samples = 0;
+  public ins_gap_samples = 0;
 
   public stop_callback?: (step_index: number) => void;
 
@@ -477,6 +507,7 @@ export class RoutePlannerModel {
       ? steps.map((s) => ({
           ...s,
           turn_approach_cm: s.turn_approach_cm ?? 0,
+          arc_radius_cm: s.arc_radius_cm ?? 0,
         }))
       : [];
     this.count = this.steps.length;
@@ -597,11 +628,13 @@ export class RoutePlannerModel {
     this.pose_axle_y_cm = 0;
     this.post_turn_slow = false;
     this.post_turn_samples = 0;
+    this.ins_gap_samples = 0;
 
     this.valid = this.count > 0 && this.count <= ROUTE_MAX_STEPS;
     const max_cruise = Math.min(VEHICLE_MAX_SPEED_CM_S, WHEEL_TARGET_MAX_CM_S);
     for (let i = 0; this.valid && i < this.count; ++i) {
       const s = this.steps[i];
+      const arc_r = routeStepArcRadiusCm(s);
       this.valid =
         (s.junction_count > 0 || s.segment_length_cm > 0.0) &&
         s.action >= Action.LEFT &&
@@ -613,6 +646,8 @@ export class RoutePlannerModel {
         s.turn_speed <= s.cruise_speed &&
         Number.isFinite(s.turn_approach_cm) &&
         s.turn_approach_cm >= 0.0 &&
+        Number.isFinite(s.arc_radius_cm ?? 0) &&
+        (s.arc_radius_cm ?? 0) >= 0.0 &&
         Number.isFinite(s.segment_length_cm) &&
         s.segment_length_cm >= 0.0 &&
         (s.segment_length_cm === 0.0 ||
@@ -631,8 +666,7 @@ export class RoutePlannerModel {
         (!routeActionIsFork(s.action) || !s.corner_arc_enabled) &&
         (s.action !== Action.STOP || i === this.count - 1) &&
         (!s.corner_arc_enabled ||
-          (Number.isFinite(CORNER_ARC_RADIUS_CM) &&
-            CORNER_ARC_RADIUS_CM > WHEEL_TRACK_CM * 0.5));
+          (Number.isFinite(arc_r) && arc_r > WHEEL_TRACK_CM * 0.5));
     }
 
     if (
@@ -661,6 +695,7 @@ export class RoutePlannerModel {
     this.bar_hold_clear_count = 0;
     this.post_turn_slow = false;
     this.post_turn_samples = 0;
+    this.ins_gap_samples = 0;
     this.arc_just_exited = false;
     this.arc_active = false;
     this.arc_exit_speed_cm_s = 0.0;
@@ -741,6 +776,22 @@ export class RoutePlannerModel {
       : s.action;
   }
 
+  public isInsStraightPush(): boolean {
+    if (this.index >= this.count || this.passing_junction) return false;
+    const s = this.steps[this.index];
+    return (
+      s.action === Action.CUSTOM_TURN &&
+      !s.corner_arc_enabled &&
+      s.segment_length_cm > 0.0 &&
+      (s.turn_approach_cm ?? 0) >= 20.0
+    );
+  }
+
+  public arcRadiusCm(): number {
+    if (this.index >= this.count) return CORNER_ARC_RADIUS_CM;
+    return routeStepArcRadiusCm(this.steps[this.index]);
+  }
+
   public usesCornerArc(): boolean {
     if (
       this.index >= this.count ||
@@ -777,7 +828,12 @@ export class RoutePlannerModel {
   public turnThresholdRad(threshold: number): number {
     const target = Math.abs(this.turnTargetRad());
     if (target <= 0.0) return threshold;
-    return threshold * (target / JUNCTION_TURN_TARGET_RAD);
+    const scaled = threshold * (target / JUNCTION_TURN_TARGET_RAD);
+    if (threshold > JUNCTION_TURN_TARGET_RAD) {
+      const min_limit = target + JUNCTION_WRONG_WAY_RAD;
+      if (scaled < min_limit) return min_limit;
+    }
+    return scaled;
   }
 
   public actionTimeoutMs(): number {
@@ -924,6 +980,7 @@ export class RoutePlannerModel {
     const eligible =
       approach > 0.0 &&
       !s.corner_arc_enabled &&
+      !this.isInsStraightPush() &&
       (s.action === Action.LEFT ||
         s.action === Action.RIGHT ||
         s.action === Action.CUSTOM_TURN);
@@ -986,7 +1043,15 @@ export class RoutePlannerModel {
       o.white_count >= GRAY_PASS_BRANCH_MIN_WIDTH &&
       routeGrayShowsBranch(o) &&
       branchSides(o) === 3;
-    if (!full_bar && !pass_branch) return;
+    const oblique_cross =
+      s.action === Action.CUSTOM_TURN &&
+      Math.abs(s.angle_deg) < 15.0 &&
+      this.targetReady(d, true) &&
+      ((o.region_count === 2 && o.white_count >= GRAY_JUNCTION_MIN_BITS) ||
+        (o.region_count === 1 &&
+          o.white_count >= GRAY_JUNCTION_MIN_BITS &&
+          branchSides(o) !== 0));
+    if (!full_bar && !pass_branch && !oblique_cross) return;
     this.bar_hold_index = this.index;
     this.bar_hold_origin_cm = d;
     this.bar_hold_heading_rad = h;
@@ -1040,6 +1105,7 @@ export class RoutePlannerModel {
     this.line_exit_confirmed = false;
     this.turn_ended_on_line = false;
     this.capture_line_seen = false;
+    this.ins_gap_samples = 0;
     this.candidate_separated = false;
     this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
     this.candidate_sides = 0;
@@ -1070,7 +1136,11 @@ export class RoutePlannerModel {
     this.entry_heading = approach_heading;
     this.action_start_heading = this.entry_heading;
     this.turn_approach_origin_cm = approach_origin;
-    this.turn_approach_cm = this.rowPivotApproachCm();
+    this.turn_approach_cm = this.isInsStraightPush()
+      ? d - this.origin_cm >= this.steps[this.index].segment_length_cm
+        ? 0.5
+        : 15.0
+      : this.rowPivotApproachCm();
     let uses_arc = this.usesCornerArc();
     if (uses_arc) this.turn_approach_cm = 0.0;
     const eff_action = this.currentAction();
@@ -1093,21 +1163,21 @@ export class RoutePlannerModel {
     }
     this.resetEvidence(now);
     if (uses_arc) {
+      const R = this.arcRadiusCm();
       const hbase = this.entry_heading;
       const corner_lead_cm = Math.max(
-        CORNER_ARC_RADIUS_CM,
+        R,
         GRAY_FORWARD_OFFSET_CM - CORNER_ARC_CONFIRM_LAG_CM
       );
       const base_confirm_cm = have_confirm ? confirm_cm : d;
       const target_abs = Math.abs(this.turnTargetRad());
-      const tan_len =
-        CORNER_ARC_RADIUS_CM * Math.tan(0.5 * Math.min(target_abs, 2.6));
+      const tan_len = R * Math.tan(0.5 * Math.min(target_abs, 2.6));
       const v_turn = Math.min(
         this.steps[this.index].turn_speed,
         WHEEL_TARGET_MAX_CM_S
       );
       const enter_tol = Math.min(
-        0.5 * target_abs * CORNER_ARC_RADIUS_CM,
+        0.5 * target_abs * R,
         Math.max(CORNER_ARC_ENTER_TOL_CM, v_turn * CORNER_ARC_ENTRY_LEAD_S)
       );
       const e_confirm_cm = base_confirm_cm + corner_lead_cm - tan_len;
@@ -1217,7 +1287,7 @@ export class RoutePlannerModel {
     this.next_segment_origin_cm = d;
     this.next_segment_ms = now;
     if (!this.passing_junction && this.usesCornerArc()) {
-      const R = CORNER_ARC_RADIUS_CM;
+      const R = this.arcRadiusCm();
       const half_t = 0.5 * Math.min(Math.abs(this.turnTargetRad()), 2.6);
       const arc_out =
         this.pose_valid && this.arc_anchor_valid
@@ -1512,7 +1582,7 @@ export class RoutePlannerModel {
   ): void {
     const dir = this.turnTargetRad() < 0.0 ? -1.0 : 1.0;
     const target = Math.abs(this.turnTargetRad());
-    const R = CORNER_ARC_RADIUS_CM;
+    const R = this.arcRadiusCm();
     const track = WHEEL_TRACK_CM;
     const v = Math.min(this.steps[this.index].turn_speed, WHEEL_TARGET_MAX_CM_S);
     const tan_len = R * Math.tan(0.5 * Math.min(target, 2.6));
@@ -1606,7 +1676,7 @@ export class RoutePlannerModel {
       this.arc_across_cm = 0.0;
     }
     const arc_turn = (h - h0) * dir;
-    const settle_rad = routeCornerArcSettleRad(target, v);
+    const settle_rad = routeCornerArcSettleRadR(target, v, R);
     this.arc_settle_rad = settle_rad;
     const rem_rad = Math.max(
       0.0,
@@ -1711,6 +1781,7 @@ export class RoutePlannerModel {
 
     const s = this.steps[this.index];
     this.updateBarHold(o, d, h, now);
+    if ((this.state as RouteState) === RouteState.ROUTE_FAILED) return;
 
     const adjacent = ((now - this.last_sample_ms) >>> 0) <= CONTROL_MAX_INTERVAL_MS;
     this.last_sample_ms = now;
@@ -1762,7 +1833,60 @@ export class RoutePlannerModel {
       this.state === RouteState.ROUTE_FOLLOW ||
       this.state === RouteState.ROUTE_CANDIDATE
     ) {
+      if (this.isInsStraightPush()) {
+        if (o.kind === GrayKind.GRAY_NONE) {
+          if (this.ins_gap_samples < LINE_CONFIRM_SAMPLES) {
+            ++this.ins_gap_samples;
+          }
+        }
+        const ins_gate = this.targetReady(d, true);
+        const ins_dist_done = d - this.origin_cm >= s.segment_length_cm;
+        const ins_line_hit =
+          ins_gate &&
+          this.ins_gap_samples >= LINE_CONFIRM_SAMPLES &&
+          o.white_count >= 2;
+        if (!ins_line_hit && !ins_dist_done) {
+          this.candidate_count = 0;
+          this.state = RouteState.ROUTE_FOLLOW;
+          return;
+        }
+        if (this.state === RouteState.ROUTE_FOLLOW) {
+          this.state = RouteState.ROUTE_CANDIDATE;
+          this.phase_ms = now;
+          this.entry_cm = d;
+          this.entry_heading = h;
+          this.candidate_count = 0;
+          this.candidate_kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+          this.candidate_sides = s.angle_deg > 0.0 ? 2 : 1;
+        }
+        if (this.candidate_count < JUNCTION_EARLY_CONFIRM_SAMPLES) {
+          ++this.candidate_count;
+        }
+        if (
+          !ins_dist_done &&
+          (this.candidate_count < JUNCTION_EARLY_CONFIRM_SAMPLES ||
+            d - this.entry_cm < JUNCTION_EARLY_CONFIRM_CM)
+        ) {
+          return;
+        }
+        this.last_confirmed_kind =
+          JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+        if (this.junctions_seen < UINT16_MAX) ++this.junctions_seen;
+        this.passing_junction = false;
+        this.bar_hold_state = RouteBarHoldState.ROUTE_BAR_HOLD_NONE;
+        this.search_pending = false;
+        if (!this.entrySpeedReady()) {
+          this.state = RouteState.ROUTE_BRAKING;
+          this.phase_ms = now;
+          this.entry_cm = d;
+          this.entry_heading = h;
+          return;
+        }
+        this.acceptTarget(d, h, now);
+        return;
+      }
       const narrow = routeIsNarrowLine(o);
+      if (narrow) this.capture_line_seen = true;
       const center = narrow && Math.abs(o.position) <= JUNCTION_CENTER_LIMIT;
       if (this.post_turn_slow) {
         if (
@@ -1820,19 +1944,46 @@ export class RoutePlannerModel {
         ((now - this.approach_center_ms) >>> 0) < JUNCTION_CENTER_MEMORY_MS &&
         d >= this.approach_center_cm &&
         d - this.approach_center_cm <= JUNCTION_CENTER_MEMORY_CM;
+      let gate_ready = this.targetReady(d, true);
+      const straight_max_bits = GRAY_CHANNEL_COUNT === 16 ? 5 : 3;
+      const pure_straight_obs =
+        o.region_count === 1 &&
+        o.white_count <= straight_max_bits &&
+        o.line_mask !== GRAY_MASK_ALL;
+      if (
+        ROUTE_NO_EARLY_STRAIGHT_GATE &&
+        gate_ready &&
+        s.segment_length_cm > 0.0 &&
+        pure_straight_obs &&
+        (s.action === Action.LEFT ||
+          s.action === Action.RIGHT ||
+          (s.action === Action.CUSTOM_TURN &&
+            Math.abs(o.position) <= JUNCTION_CENTER_LIMIT &&
+            d - this.origin_cm < s.segment_length_cm - GRAY_FORWARD_OFFSET_CM))
+      ) {
+        gate_ready = false;
+      }
+      const target_wide_history =
+        gate_ready &&
+        o.white_count >= GRAY_HISTORY_WIDE_MIN_BITS &&
+        ((o.region_count === 1 &&
+          ((o.line_mask & GRAY_CENTER_MASK) !== 0 || branchSides(o) !== 0)) ||
+          (o.region_count === 2 && (o.line_mask & GRAY_CENTER_MASK) !== 0) ||
+          (GRAY_CHANNEL_COUNT === 16 &&
+            o.region_count >= 2 &&
+            o.white_count >= 10 &&
+            (o.line_mask & GRAY_CENTER_MASK) !== 0 &&
+            branchSides(o) !== 0));
       let history =
         (this.state === RouteState.ROUTE_CANDIDATE && d >= this.entry_cm) ||
         recent_center ||
         o.line_mask === GRAY_MASK_ALL ||
-        (this.targetReady(d, true) &&
-          o.region_count === 1 &&
-          o.white_count >= GRAY_HISTORY_WIDE_MIN_BITS &&
-          (o.line_mask & GRAY_CENTER_MASK) !== 0);
+        target_wide_history;
       if (
         ((this.index > 0 &&
           this.steps[this.index - 1].action === Action.HEXAGON) ||
           s.action === Action.HEXAGON) &&
-        this.targetReady(d, true) &&
+        gate_ready &&
         o.white_count >= GRAY_PASS_BRANCH_MIN_WIDTH
       ) {
         history = true;
@@ -1840,8 +1991,29 @@ export class RoutePlannerModel {
       }
 
       let { kind, sides } = junctionShape(o);
-      const fork_ready =
-        routeActionIsFork(s.action) && this.targetReady(d, true);
+      if (
+        ROUTE_NO_EARLY_STRAIGHT_GATE &&
+        (s.action === Action.LEFT || s.action === Action.RIGHT) &&
+        s.segment_length_cm > 0.0 &&
+        pure_straight_obs
+      ) {
+        kind = JunctionEvidence.JUNCTION_EVIDENCE_NONE;
+        sides = 0;
+      }
+      if (
+        GRAY_CHANNEL_COUNT === 16 &&
+        gate_ready &&
+        o.region_count >= 2 &&
+        o.white_count >= 10 &&
+        (o.line_mask & GRAY_CENTER_MASK) !== 0
+      ) {
+        const outer = branchSides(o);
+        if (outer !== 0) {
+          kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+          sides = outer;
+        }
+      }
+      const fork_ready = routeActionIsFork(s.action) && gate_ready;
       const bend_angle =
         s.action === Action.CUSTOM_TURN ? Math.abs(s.angle_deg) : 0.0;
       const bend_gate =
@@ -1849,20 +2021,36 @@ export class RoutePlannerModel {
         s.segment_length_cm > 0.0 &&
         bend_angle >= 15.0 &&
         bend_angle <= 90.0 &&
-        this.targetReady(d, true);
+        gate_ready;
+      const bend_pos_thresh = bend_angle >= 60.0 ? 2.0 : 3.0;
+      const bend_deflected_dist_ok =
+        Boolean(s.corner_arc_enabled) ||
+        bend_angle >= 60.0 ||
+        d - this.origin_cm >= s.segment_length_cm - GRAY_FORWARD_OFFSET_CM;
       const bend_deflected =
         bend_gate &&
+        bend_deflected_dist_ok &&
         o.kind === GrayKind.GRAY_VALID &&
         o.region_count === 1 &&
         o.white_count >= 1 &&
         ((s.angle_deg > 0.0 &&
-          o.position >= 3.0 &&
+          o.position >= bend_pos_thresh &&
           (o.line_mask & GRAY_LEFT_OUTER_MASK) === 0) ||
           (s.angle_deg < 0.0 &&
-            o.position <= -3.0 &&
+            o.position <= -bend_pos_thresh &&
             (o.line_mask & GRAY_RIGHT_OUTER_MASK) === 0));
+      const bend_line_end =
+        bend_gate &&
+        !s.corner_arc_enabled &&
+        bend_angle >= 60.0 &&
+        bend_angle < 90.0 &&
+        o.kind === GrayKind.GRAY_NONE &&
+        (this.capture_line_seen ||
+          this.have_approach_center ||
+          (this.state === RouteState.ROUTE_CANDIDATE && d >= this.entry_cm)) &&
+        d - this.origin_cm >= s.segment_length_cm - GRAY_FORWARD_OFFSET_CM;
       if (
-        bend_deflected &&
+        (bend_deflected || bend_line_end) &&
         d - this.origin_cm >= s.segment_length_cm - GRAY_FORWARD_OFFSET_CM
       ) {
         history = true;
@@ -1871,12 +2059,19 @@ export class RoutePlannerModel {
         s.action === Action.CUSTOM_TURN &&
         bend_angle > 90.0 &&
         bend_angle < 175.0 &&
-        this.targetReady(d, true);
-      if ((fork_ready || sharp_fork_ready) && kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE) {
+        gate_ready;
+      if (
+        (fork_ready || sharp_fork_ready) &&
+        kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE
+      ) {
         if (o.region_count === 2 && o.white_count >= 2) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_SEPARATED;
           sides = 3;
-        } else if (fork_ready && o.region_count === 1 && o.white_count >= GRAY_FORK_WIDE_MIN_BITS) {
+        } else if (
+          fork_ready &&
+          o.region_count === 1 &&
+          o.white_count >= GRAY_FORK_WIDE_MIN_BITS
+        ) {
           kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
           sides =
             ((o.line_mask & GRAY_LEFT_HALF_MASK) ? 1 : 0) |
@@ -1884,11 +2079,28 @@ export class RoutePlannerModel {
           if (!sides) sides = 3;
         }
       } else if (
-        bend_deflected &&
+        (bend_deflected || bend_line_end) &&
         kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE
       ) {
         kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
         sides = s.angle_deg > 0.0 ? 2 : 1;
+      } else if (
+        (s.action === Action.LEFT || s.action === Action.RIGHT) &&
+        gate_ready &&
+        s.segment_length_cm <= 60.0 &&
+        kind === JunctionEvidence.JUNCTION_EVIDENCE_NONE &&
+        o.region_count === 1 &&
+        o.white_count >= GRAY_JUNCTION_MIN_BITS &&
+        o.white_count > JUNCTION_EDGE_MAX_WIDTH
+      ) {
+        const outer = branchSides(o);
+        if (
+          (s.action === Action.LEFT && (outer & 1) !== 0) ||
+          (s.action === Action.RIGHT && (outer & 2) !== 0)
+        ) {
+          kind = JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH;
+          sides = outer;
+        }
       }
 
       const smooth =
@@ -1969,7 +2181,11 @@ export class RoutePlannerModel {
             JunctionEvidence.JUNCTION_EVIDENCE_CENTER_BRANCH &&
           this.targetReady(d, true) &&
           ((s.action === Action.LEFT && sides === 1) ||
-            (s.action === Action.RIGHT && sides === 2)));
+            (s.action === Action.RIGHT && sides === 2) ||
+            (GRAY_CHANNEL_COUNT === 16 &&
+              (s.action === Action.LEFT || s.action === Action.RIGHT) &&
+              sides === 3 &&
+              o.white_count >= 10)));
       const samples = early
         ? JUNCTION_EARLY_CONFIRM_SAMPLES
         : weak

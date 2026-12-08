@@ -4,7 +4,7 @@ import { VehicleSimulator } from '../src/sim/physics';
 import { parseRouteTableC, DEFAULT_ROUTE_TABLE_C } from '../src/sim/route_parser';
 import { getActiveTrackMap, setActiveTrackMap } from '../src/track/map_data';
 import { CONTROL_PERIOD_MS, CONTROL_PERIOD_S, LINE_CONFIRM_SAMPLES } from '../src/sim/config';
-import { LineState } from '../src/sim/types';
+import { LineStartResult, LineState } from '../src/sim/types';
 
 const prevMapId = getActiveTrackMap().id;
 setActiveTrackMap('blue_competition_v1');
@@ -78,22 +78,37 @@ for (let i = 0; i < LINE_CONFIRM_SAMPLES; i++) tick();
 assert.equal(follow.state, LineState.LINE_TRACKING);
 console.log('PASS: reset cancels stale START and a new click starts normally');
 
-// No-line rejection must stay rejected; a later line must not auto-start.
+// Off-line START enters start_line_seeking (LINE_GAP_HOLD, distance=0) and captures once on line.
 reset();
 sim.reset({ x: -50, y: -50 });
 sim.requestStart();
 for (let i = 0; i < 10; i++) tick();
-assert.equal(follow.state, LineState.LINE_IDLE);
-assert.equal(follow.command.standby, false);
+assert.equal(follow.state, LineState.LINE_GAP_HOLD);
+assert.equal(follow.start_line_seeking, true);
+assert.equal(follow.odometry.distance_cm, 0);
 sim.pose.x = active.start_point.x;
 sim.pose.y = active.start_point.y;
 sim.pose.heading = active.start_heading_rad;
+for (let i = 0; i < 10; i++) tick();
+assert.equal(follow.start_line_seeking, false);
+assert.equal(follow.state, LineState.LINE_TRACKING);
+console.log('PASS: off-line START enters start_line_seeking and captures on line');
+
+// Gray bus fault rejection must stay rejected; restoring bus health must not auto-start.
+reset();
+sim.setGrayBusOk(false);
+sim.requestStart();
+for (let i = 0; i < 10; i++) tick();
+assert.equal(follow.state, LineState.LINE_IDLE);
+assert.equal(follow.start_result, LineStartResult.LINE_START_REJECTED_LINE);
+assert.equal(follow.command.standby, false);
+sim.setGrayBusOk(true);
 for (let i = 0; i < 10; i++) tick();
 assert.equal(follow.state, LineState.LINE_IDLE);
 sim.requestStart();
 for (let i = 0; i < LINE_CONFIRM_SAMPLES; i++) tick();
 assert.equal(follow.state, LineState.LINE_TRACKING);
-console.log('PASS: stable-line guard remains enforced; rejected START is not retried');
+console.log('PASS: gray-bus guard remains enforced; rejected START is not retried');
 } finally {
   setActiveTrackMap(prevMapId);
 }

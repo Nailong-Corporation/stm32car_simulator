@@ -1,4 +1,5 @@
 import { Action, type RouteStep } from './types';
+import { CORNER_ARC_GRID_RADIUS_CM, CORNER_ARC_RADIUS_CM } from './config';
 
 export interface ParsedScheme {
   id: number;
@@ -141,7 +142,7 @@ function parseMacroStep(
   defines: Map<string, number>
 ): RouteStep | null {
   const macroMatch = code.match(
-    /\b(ROUTE_FORK_LEFT|ROUTE_FORK_RIGHT|ROUTE_ARC_LEFT|ROUTE_ARC_RIGHT|ROUTE_PIVOT_LEFT|ROUTE_PIVOT_RIGHT|ROUTE_STRAIGHT|ROUTE_STOP|ROUTE_CUSTOM_TURN|ROUTE_HEXAGON)\s*\(([^;]*)\)/
+    /\b(ROUTE_FORK_LEFT|ROUTE_FORK_RIGHT|ROUTE_ARC_LEFT_R|ROUTE_ARC_RIGHT_R|ROUTE_ARC_LEFT|ROUTE_ARC_RIGHT|ROUTE_PIVOT_LEFT|ROUTE_PIVOT_RIGHT|ROUTE_STRAIGHT|ROUTE_STOP|ROUTE_CUSTOM_TURN|ROUTE_HEXAGON)\s*\(([^;]*)\)/
   );
   if (!macroMatch) return null;
   const macro = macroMatch[1];
@@ -187,6 +188,7 @@ function parseMacroStep(
         angle_deg: 0,
         corner_arc_enabled: true,
         turn_approach_cm: 0,
+        arc_radius_cm: 0,
       };
       break;
     case 'ROUTE_ARC_RIGHT':
@@ -199,6 +201,33 @@ function parseMacroStep(
         angle_deg: 0,
         corner_arc_enabled: true,
         turn_approach_cm: 0,
+        arc_radius_cm: 0,
+      };
+      break;
+    case 'ROUTE_ARC_LEFT_R':
+      step = {
+        segment_length_cm: num(0),
+        junction_count: 0,
+        action: Action.LEFT,
+        cruise_speed: num(1),
+        turn_speed: num(2),
+        angle_deg: 0,
+        corner_arc_enabled: true,
+        turn_approach_cm: 0,
+        arc_radius_cm: num(3, 0),
+      };
+      break;
+    case 'ROUTE_ARC_RIGHT_R':
+      step = {
+        segment_length_cm: num(0),
+        junction_count: 0,
+        action: Action.RIGHT,
+        cruise_speed: num(1),
+        turn_speed: num(2),
+        angle_deg: 0,
+        corner_arc_enabled: true,
+        turn_approach_cm: 0,
+        arc_radius_cm: num(3, 0),
       };
       break;
     case 'ROUTE_PIVOT_LEFT':
@@ -299,8 +328,8 @@ function parseStepLine(
   const p5 = parts[5]?.trim().toLowerCase();
   const p6 = parts[6]?.trim().toLowerCase();
 
-  // New stm32-car-lite 8-field RouteStep:
-  // { segment_length_cm, junction_count, action, cruise_speed, turn_speed, angle_deg, corner_arc_enabled, turn_approach_cm }
+  // New stm32-car-lite 8/9-field RouteStep:
+  // { segment_length_cm, junction_count, action, cruise_speed, turn_speed, angle_deg, corner_arc_enabled, turn_approach_cm, [arc_radius_cm] }
   if (p6 === 'true' || p6 === 'false') {
     return {
       segment_length_cm: numericValue(parts[0], defines),
@@ -311,6 +340,7 @@ function parseStepLine(
       angle_deg: numericValue(parts[5], defines),
       corner_arc_enabled: p6 === 'true',
       turn_approach_cm: parts[7] ? numericValue(parts[7], defines) : 0,
+      arc_radius_cm: parts[8] ? numericValue(parts[8], defines) : 0,
       comment,
       rawLine: rawLine.trim(),
     };
@@ -382,7 +412,10 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
   let ifDepth = 0;
   let schemeIfDepth: number | null = null;
   const customSteps: RouteStep[] = [];
-  const defines = new Map<string, number>();
+  const defines = new Map<string, number>([
+    ['CORNER_ARC_RADIUS_CM', CORNER_ARC_RADIUS_CM],
+    ['CORNER_ARC_GRID_RADIUS_CM', CORNER_ARC_GRID_RADIUS_CM],
+  ]);
 
   const defaultNameForScheme = (id: number, preset: boolean, esc: boolean): string => {
     if (!preset) {
@@ -507,7 +540,7 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
 
     if (
       (trimmed.includes('{') && trimmed.includes('}')) ||
-      /\bROUTE_(?:FORK_LEFT|FORK_RIGHT|ARC_LEFT|ARC_RIGHT|PIVOT_LEFT|PIVOT_RIGHT|STRAIGHT|STOP|CUSTOM_TURN|HEXAGON)\s*\(/.test(
+      /\bROUTE_(?:FORK_LEFT|FORK_RIGHT|ARC_LEFT_R|ARC_RIGHT_R|ARC_LEFT|ARC_RIGHT|PIVOT_LEFT|PIVOT_RIGHT|STRAIGHT|STOP|CUSTOM_TURN|HEXAGON)\s*\(/.test(
         trimmed
       )
     ) {

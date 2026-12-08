@@ -44,6 +44,7 @@ export interface RouteStep {
   angle_deg: number;           /* CUSTOM_TURN / HEXAGON：目标角（度，右正左负）；其余填 0 */
   corner_arc_enabled: boolean; /* 大角度转弯启用局部 INS 滚动圆弧；FORK/STRAIGHT/HEXAGON/STOP 填 false */
   turn_approach_cm: number;    /* 非圆弧枢轴直走距离（cm，0 用 TURN_PIVOT_APPROACH_CM）；HEXAGON 用其设定入环距离 */
+  arc_radius_cm?: number;      /* 每步可选圆弧半径（cm，0/缺省使用 CORNER_ARC_RADIUS_CM） */
   short_link_cm?: number;      /* Optional legacy field */
   comment?: string;            /* Associated comment in route_table.c */
   rawLine?: string;

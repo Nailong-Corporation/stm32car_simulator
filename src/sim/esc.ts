@@ -1,6 +1,6 @@
 import {
   CONTROL_PERIOD_S,
-  ESC_MIN_US,
+  ESC_IDLE_US,
   ESC_MAX_US,
   ESC_PRECHARGE_THROTTLE,
   ESC_PRECHARGE_TIME_S,
@@ -12,21 +12,27 @@ function clamp01(v: number): number {
   return v >= 1.0 ? 1.0 : v;
 }
 
-export function escThrottleToUs(throttle: number): number {
+export function escThrottleToUs(
+  throttle: number,
+  idleUs: number = ESC_IDLE_US,
+  maxUs: number = ESC_MAX_US
+): number {
+  if (maxUs <= idleUs) return idleUs;
   const t = clamp01(throttle);
-  return Math.round(ESC_MIN_US + t * (ESC_MAX_US - ESC_MIN_US));
+  return Math.trunc(idleUs + t * (maxUs - idleUs) + 0.5);
 }
 
 /**
- * Exact 1:1 port of src/esc.c (EscRamp + PWM microsecond mapping)
- * Idle = 1000 us, precharge to 0.45 for 0.25 s, dynamic slew ramp, instant 0 on stop.
+ * Exact 1:1 port of src/esc.c (EscRamp + AM32 PWM microsecond mapping)
+ * Idle = ESC_IDLE_US (1500 us bidirectional / 1000 us unidirectional),
+ * precharge to 0.35 for 0.25 s, dynamic slew ramp, instant idle on stop.
  */
 export class EscModel {
   public throttle = 0.0;       /* 当前输出油门 [0.0, 1.0] */
   public precharge_s = 0.0;    /* START 后已累计预增压时间（秒） */
   public active = false;       /* 是否处于激活运行态 */
   public precharge_done = false; /* 负压是否已完成启动预建立 */
-  public pulse_us = ESC_MIN_US;
+  public pulse_us = ESC_IDLE_US;
 
   public init(): void {
     this.stop();
@@ -37,7 +43,7 @@ export class EscModel {
     this.precharge_s = 0.0;
     this.active = false;
     this.precharge_done = false;
-    this.pulse_us = ESC_MIN_US;
+    this.pulse_us = ESC_IDLE_US;
   }
 
   public update(
@@ -77,7 +83,7 @@ export class EscModel {
     }
     this.throttle = clamp01(this.throttle);
     this.pulse_us =
-      this.throttle <= 0.0 ? ESC_MIN_US : escThrottleToUs(this.throttle);
+      this.throttle <= 0.0 ? ESC_IDLE_US : escThrottleToUs(this.throttle);
     return this.throttle;
   }
 }
