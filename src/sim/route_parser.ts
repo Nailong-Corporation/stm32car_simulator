@@ -142,7 +142,7 @@ function parseMacroStep(
   defines: Map<string, number>
 ): RouteStep | null {
   const macroMatch = code.match(
-    /\b(ROUTE_FORK_LEFT|ROUTE_FORK_RIGHT|ROUTE_ARC_LEFT_R|ROUTE_ARC_RIGHT_R|ROUTE_ARC_LEFT|ROUTE_ARC_RIGHT|ROUTE_PIVOT_LEFT|ROUTE_PIVOT_RIGHT|ROUTE_STRAIGHT|ROUTE_STOP|ROUTE_CUSTOM_TURN|ROUTE_HEXAGON)\s*\(([^;]*)\)/
+    /\b(ROUTE_FORK_LEFT|ROUTE_FORK_RIGHT|ROUTE_ARC_LEFT_KEEP|ROUTE_ARC_RIGHT_KEEP|ROUTE_ARC_LEFT_R|ROUTE_ARC_RIGHT_R|ROUTE_ARC_LEFT|ROUTE_ARC_RIGHT|ROUTE_PIVOT_LEFT|ROUTE_PIVOT_RIGHT|ROUTE_STRAIGHT_GAP|ROUTE_STRAIGHT|ROUTE_STOP|ROUTE_CUSTOM_TURN_R|ROUTE_CUSTOM_TURN|ROUTE_HEXAGON_R|ROUTE_HEXAGON)\s*\(([^;]*)\)/
   );
   if (!macroMatch) return null;
   const macro = macroMatch[1];
@@ -204,6 +204,20 @@ function parseMacroStep(
         arc_radius_cm: 0,
       };
       break;
+    case 'ROUTE_ARC_LEFT_KEEP':
+    case 'ROUTE_ARC_RIGHT_KEEP':
+      step = {
+        segment_length_cm: num(0),
+        junction_count: 0,
+        action: macro === 'ROUTE_ARC_LEFT_KEEP' ? Action.LEFT : Action.RIGHT,
+        cruise_speed: num(1),
+        turn_speed: num(2),
+        angle_deg: num(3),
+        corner_arc_enabled: true,
+        turn_approach_cm: 0,
+        arc_radius_cm: 0,
+      };
+      break;
     case 'ROUTE_ARC_LEFT_R':
       step = {
         segment_length_cm: num(0),
@@ -255,6 +269,7 @@ function parseMacroStep(
       };
       break;
     case 'ROUTE_STRAIGHT':
+    case 'ROUTE_STRAIGHT_GAP':
       step = {
         segment_length_cm: num(0),
         junction_count: 0,
@@ -263,7 +278,7 @@ function parseMacroStep(
         turn_speed: num(2),
         angle_deg: 0,
         corner_arc_enabled: false,
-        turn_approach_cm: 0,
+        turn_approach_cm: macro === 'ROUTE_STRAIGHT_GAP' ? num(3, 0) : 0,
       };
       break;
     case 'ROUTE_STOP':
@@ -288,6 +303,20 @@ function parseMacroStep(
         angle_deg: num(3),
         corner_arc_enabled: boolVal(4, true),
         turn_approach_cm: num(5, 0),
+        arc_radius_cm: 0,
+      };
+      break;
+    case 'ROUTE_CUSTOM_TURN_R':
+      step = {
+        segment_length_cm: num(0),
+        junction_count: 0,
+        action: Action.CUSTOM_TURN,
+        cruise_speed: num(1),
+        turn_speed: num(2),
+        angle_deg: num(3),
+        corner_arc_enabled: boolVal(4, true),
+        turn_approach_cm: num(5, 0),
+        arc_radius_cm: num(6, 0),
       };
       break;
     case 'ROUTE_HEXAGON':
@@ -300,6 +329,20 @@ function parseMacroStep(
         angle_deg: num(3),
         corner_arc_enabled: false,
         turn_approach_cm: num(4, 0),
+        arc_radius_cm: 0,
+      };
+      break;
+    case 'ROUTE_HEXAGON_R':
+      step = {
+        segment_length_cm: num(0),
+        junction_count: 0,
+        action: Action.HEXAGON,
+        cruise_speed: num(1),
+        turn_speed: num(2),
+        angle_deg: num(3),
+        corner_arc_enabled: false,
+        turn_approach_cm: num(4, 0),
+        arc_radius_cm: num(5, 0),
       };
       break;
   }
@@ -540,7 +583,7 @@ export function parseRouteTableC(sourceCode: string): ParseResult {
 
     if (
       (trimmed.includes('{') && trimmed.includes('}')) ||
-      /\bROUTE_(?:FORK_LEFT|FORK_RIGHT|ARC_LEFT_R|ARC_RIGHT_R|ARC_LEFT|ARC_RIGHT|PIVOT_LEFT|PIVOT_RIGHT|STRAIGHT|STOP|CUSTOM_TURN|HEXAGON)\s*\(/.test(
+      /\bROUTE_(?:FORK_LEFT|FORK_RIGHT|ARC_LEFT_KEEP|ARC_RIGHT_KEEP|ARC_LEFT_R|ARC_RIGHT_R|ARC_LEFT|ARC_RIGHT|PIVOT_LEFT|PIVOT_RIGHT|STRAIGHT_GAP|STRAIGHT|STOP|CUSTOM_TURN_R|CUSTOM_TURN|HEXAGON_R|HEXAGON)\s*\(/.test(
         trimmed
       )
     ) {

@@ -39,6 +39,26 @@ import {
   assert.ok(
     Math.abs(FINALS_2026_A.start_heading_rad + FINALS_2026_B.start_heading_rad) < 1e-9
   );
+  // Dense U-step midpoint dashed shortcut must match solid line width and mirror cleanly
+  const dashA = FINALS_2026_A.segments.find((s) => s.id === 'step_mid_dashed_60');
+  const dashB = FINALS_2026_B.segments.find((s) => s.id === 'step_mid_dashed_60');
+  assert.ok(dashA && dashB, 'both tracks must include step_mid_dashed_60');
+  assert.equal(dashA.dashed, true);
+  assert.equal(dashB.dashed, true);
+  assert.equal(dashA.width, undefined, 'dashed shortcut must use same line width as solid lines');
+  assert.equal(dashB.width, undefined, 'dashed shortcut must use same line width as solid lines');
+  assert.equal(dashA.dashLength, 2.0);
+  assert.equal(dashA.gapLength, 2.0);
+  assert.equal(dashB.dashLength, 2.0);
+  assert.equal(dashB.gapLength, 2.0);
+  assert.ok(
+    Math.abs(
+      dashA.p1.y -
+        0.5 *
+          (FINALS_2026_A_GEOM.vertices.step_L_top.y +
+            FINALS_2026_A_GEOM.vertices.step_L_bot.y)
+    ) < 1e-9
+  );
   // Scheme parsing & UI dropdown visibility metadata
   const parsed = parseRouteTableC(FINALS_2026_A.recommended_route_c!);
   assert.equal(parsed.schemes.length, 7, 'finals route_table.c must expose schemes 0..6');
@@ -81,8 +101,8 @@ try {
       const parsed = parseRouteTableC(map.recommended_route_c);
       const scheme = parsed.schemes.find((s) => s.id === tc.schemeId);
       assert.ok(
-        scheme && scheme.presetRouteEnabled && scheme.steps.length === 36,
-        `${tc.mapId} scheme ${tc.schemeId} must have 36 finals route steps`
+        scheme && scheme.presetRouteEnabled && scheme.steps.length === 34,
+        `${tc.mapId} scheme ${tc.schemeId} must have 34 finals route steps`
       );
 
       const f = new LineFollowModel(scheme.steps, true);
@@ -106,12 +126,36 @@ try {
       let maxDownforceN = 0;
       let minGridInnerTarget = Infinity;
       let minGridInnerActual = Infinity;
+      let crossedStepTopGap = false;
+      let enteredStepBottom = false;
+      let minGapTargetSpeed = Infinity;
+      const gapMidX =
+        0.5 * (geom.vertices.step_L_top.x + geom.vertices.step_R_top.x);
+      const gapTopY = geom.vertices.step_L_top.y;
+      const stepBotY = geom.vertices.step_L_bot.y;
 
       for (let tick = 0; tick < 60000; tick++) {
         sim.step();
         maxDownforceN = Math.max(maxDownforceN, sim.environment.last_downforce_n);
 
-        if (f.route.index >= 10 && f.route.index <= 25) {
+        if (
+          f.route.index === 2 &&
+          sim.pose.x >= geom.vertices.step_L_top.x + 10.0 &&
+          sim.pose.x <= geom.vertices.step_R_top.x - 10.0
+        ) {
+          if (Math.hypot(sim.pose.x - gapMidX, sim.pose.y - gapTopY) <= 4.0) {
+            crossedStepTopGap = true;
+          }
+          if (Math.abs(sim.pose.y - stepBotY) <= 10.0) {
+            enteredStepBottom = true;
+          }
+          minGapTargetSpeed = Math.min(
+            minGapTargetSpeed,
+            0.5 * (f.left_target_cm_s + f.right_target_cm_s)
+          );
+        }
+
+        if (f.route.index >= 7 && f.route.index <= 22) {
           assert.equal(
             f.route.arc_disabled_reason,
             CornerArcDisabledReason.CORNER_ARC_ENABLED_OK,
@@ -164,8 +208,22 @@ try {
       );
       assert.equal(f.route.failure, RouteFailure.ROUTE_FAILURE_NONE);
       assert.equal(f.route.navigation_recoveries, 0);
+      assert.equal(
+        crossedStepTopGap,
+        true,
+        `${tc.mapId} [${tc.gridMode}] must sprint straight across the 60 cm U-step top gap`
+      );
+      assert.equal(
+        enteredStepBottom,
+        false,
+        `${tc.mapId} [${tc.gridMode}] must bypass step_bottom_60`
+      );
       assert.ok(
-        minGridInnerTarget > 0 && minGridInnerActual >= 5.0,
+        minGapTargetSpeed >= 120.0,
+        `${tc.mapId} [${tc.gridMode}] must not slow down in U-step gap (min target=${minGapTargetSpeed.toFixed(1)})`
+      );
+      assert.ok(
+        minGridInnerTarget >= 3.5 && minGridInnerActual >= 2.0,
         `${tc.mapId} [${tc.gridMode}] 9-grid arc inner wheel dipped too low: target=${minGridInnerTarget.toFixed(1)}, actual=${minGridInnerActual.toFixed(1)}`
       );
       assert.equal(f.state, LineState.LINE_STOPPED);

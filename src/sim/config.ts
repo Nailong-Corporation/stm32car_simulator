@@ -287,14 +287,14 @@ export const ESC_SLEW_PER_S = 3.5;
 
 /* ==================== Acceleration, Braking & Speed Envelope ==================== */
 export const STARTUP_RAMP_TIME_S = 0.30;
-export const TARGET_RISE_CM_S2 = 1000.0;
+export const TARGET_RISE_CM_S2 = 1350.0;
 export const TRACKING_SPEED_LEAD_CM_S = 80.0;
 
 export const TURN_APPROACH_SLOWDOWN_ENABLED = 1;
 export const TURN_EXIT_ACCEL_ENABLED = 1;
-export const TURN_EXIT_ACCEL_CM_S2 = 1000.0;
-export const POST_TURN_SLOW_ACCEL_CM_S2 = 250.0;
-export const POST_TURN_UNALIGNED_SPEED_CM_S = 90.0;
+export const TURN_EXIT_ACCEL_CM_S2 = 1350.0;
+export const POST_TURN_SLOW_ACCEL_CM_S2 = 380.0;
+export const POST_TURN_UNALIGNED_SPEED_CM_S = 115.0;
 export const POST_TURN_CENTER_LIMIT = 1.5;
 export const POST_TURN_ALIGNED_HEADING_RAD = 0.06;
 export const POST_TURN_ALIGNED_YAW_RATE_RAD_S = 0.50;
@@ -329,7 +329,7 @@ export const CORNER_MAX_HALF_RATIO = 0.8;
 export const CORNER_HEADING_KP = 8.0;
 
 export const CORNER_ARC_RADIUS_CM = 11.5;
-export const CORNER_ARC_GRID_RADIUS_CM = 11.5;
+export const CORNER_ARC_GRID_RADIUS_CM = 9.5;
 export const CORNER_ARC_SPEED_CM_S = 80.0;
 export const CORNER_ARC_HEADING_KP = 28.0;
 export const CORNER_ARC_RADIAL_KP = 0.16;
@@ -342,8 +342,8 @@ export const CORNER_ARC_CONFIRM_LAG_CM = 1.0;
 export const CORNER_ARC_MIN_LEG_MARGIN_CM = 4.0;
 export const CORNER_ARC_MAX_DIFF_RATIO = 0.86;
 export const CORNER_ARC_MAX_EXTRA_DIFF_CM_S = 18.0;
-export const CORNER_ARC_SETTLE_RAD = 0.45;
-export const CORNER_ARC_SETTLE_ACCEL_RAD_S2 = 16.0;
+export const CORNER_ARC_SETTLE_RAD = 0.20;
+export const CORNER_ARC_SETTLE_ACCEL_RAD_S2 = 32.0;
 export const CORNER_ARC_SETTLE_DAMPING = 4.5;
 export const CORNER_ARC_SETTLE_MIN_DIFF_CM_S = 3.5;
 export const CORNER_ARC_EXIT_TOL_RAD = 0.02;

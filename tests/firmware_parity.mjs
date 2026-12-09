@@ -500,7 +500,7 @@ try {
     const fmap = getActiveTrackMap();
     const fParsed = parseRouteTableC(fmap.recommended_route_c);
     const fScheme = fParsed.schemes.find((s) => s.id === fc.schemeId);
-    assert.ok(fScheme && fScheme.steps.length === 36, `Finals scheme ${fc.schemeId} missing`);
+    assert.ok(fScheme && fScheme.steps.length === 37, `Finals scheme ${fc.schemeId} missing`);
 
     const executable = join(temp, `controller_finals_${fc.schemeId}_esc${escEnabled ? 1 : 0}`);
     const compile = spawnSync(

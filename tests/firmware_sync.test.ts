@@ -127,7 +127,7 @@ assert.ok(Math.abs(GRAY_SENSOR_PITCH_CM - 0.8) < 1e-9);
 assert.ok(Math.abs(GRAY_SENSOR_HALF_SPAN_CM - 6.0) < 1e-9);
 assert.ok(Math.abs(ROUTE_GATE_LOOKAHEAD_CM - 23.0) < 1e-9);
 assert.equal(CORNER_ARC_RADIUS_CM, 11.5);
-assert.equal(CORNER_ARC_GRID_RADIUS_CM, 11.5);
+assert.equal(CORNER_ARC_GRID_RADIUS_CM, 9.5);
 assert.equal(LEFT_COUNTS_PER_WHEEL_REV, 10000.0);
 assert.equal(RIGHT_COUNTS_PER_WHEEL_REV, 10000.0);
 assert.equal(ENCODER_LEFT_SIGN, 1);
@@ -1215,15 +1215,24 @@ function primeAndStart(
     ]);
     assert.equal(rpBad.valid, false, `arc_radius_cm=${badR} must be rejected`);
   }
-  // Parse ROUTE_ARC_LEFT_R / ROUTE_ARC_RIGHT_R and verify all 6 finals schemes rows 10..25
+  // Parse ROUTE_ARC_LEFT_R / ROUTE_ARC_RIGHT_R / ROUTE_HEXAGON_R / ROUTE_CUSTOM_TURN_R
+  // and verify all 6 finals schemes (34 steps, straight U-gap row 2, 9-grid rows 7..22, figure-8 rows 29/31)
   const finalsParsed = parseRouteTableC(FINALS_2026_ROUTE_C);
   for (const sid of [1, 2, 3, 4, 5, 6]) {
     const sc = finalsParsed.schemes.find((x) => x.id === sid)!;
-    assert.ok(sc && sc.steps.length === 36, `scheme ${sid} must have 36 steps`);
+    assert.ok(sc && sc.steps.length === 34, `scheme ${sid} must have 34 steps`);
     const rp = new RoutePlannerModel();
     rp.init(sc.steps);
     assert.equal(rp.valid, true, `scheme ${sid} must init valid`);
-    for (let i = 10; i <= 25; i++) {
+    assert.equal(sc.steps[2].action, Action.STRAIGHT, `S${sid} row 2 is straight U-gap sprint`);
+    assert.equal(sc.steps[2].cruise_speed, 240, `S${sid} row 2 cruise=240`);
+    assert.equal(sc.steps[2].turn_speed, 240, `S${sid} row 2 turn=240`);
+    assert.equal(sc.steps[29].action, Action.HEXAGON, `S${sid} row 29 is INS HEXAGON_R`);
+    assert.equal(sc.steps[29].arc_radius_cm, 28.5, `S${sid} row 29 R=28.5`);
+    assert.equal(sc.steps[31].action, Action.CUSTOM_TURN, `S${sid} row 31 is CUSTOM_TURN`);
+    assert.equal(sc.steps[31].corner_arc_enabled, false, `S${sid} row 31 compact pivot`);
+    assert.equal(sc.steps[31].turn_approach_cm, 5.0, `S${sid} row 31 ap=5.0`);
+    for (let i = 7; i <= 22; i++) {
       const step = sc.steps[i];
       const next = sc.steps[i + 1];
       assert.equal(step.corner_arc_enabled, true, `S${sid} row ${i} arc enabled`);

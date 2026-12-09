@@ -87,10 +87,10 @@ try {
       `${map.id}: isWhiteAt(start_point) must be true`
     );
     if (map.id === 'finals_2026_a' || map.id === 'finals_2026_b') {
-      // Open-course pure-segment formal finals track (41 segments, 0 arcs)
+      // Open-course pure-segment formal finals track (45 segments incl. step_mid_dashed_60 & 3 post-grid side dashes, 0 arcs)
       assert.equal(map.width_cm, 840.0);
       assert.equal(map.height_cm, 280.0);
-      assert.equal(map.segments.length, 41);
+      assert.equal(map.segments.length, 45);
       assert.equal(map.arcs.length, 0);
       continue;
     }

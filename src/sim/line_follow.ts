@@ -49,6 +49,7 @@ import {
   GRAY_BUS_FAULT_TIMEOUT_MS,
   GRAY_CENTER_CLEAR_MAX_WIDTH,
   GRAY_FORWARD_OFFSET_CM,
+  GRAY_MASK_ALL,
   HEADING_HISTORY_CAPACITY,
   HEADING_HOLD_KP_RAD_S_PER_RAD,
   HEADING_HOLD_LOOKBACK_MS,
@@ -131,6 +132,7 @@ import {
   routeGrayShowsBranch,
   routeIsClearLine,
   routeIsNarrowLine,
+  routeStepHexagonRadiusCm,
 } from './route';
 import { SpeedControlModel } from './speed_control';
 import { Pid } from './pid';
@@ -665,7 +667,7 @@ export class LineFollowModel {
       s === RouteState.ROUTE_EXECUTING ||
       s === RouteState.ROUTE_CLEARING ||
       ((s === RouteState.ROUTE_FOLLOW || s === RouteState.ROUTE_CANDIDATE) &&
-        this.route.isInsStraightPush())
+        (this.route.isInsStraightPush() || this.route.isInsHexagonArc()))
     );
   }
 
@@ -1493,6 +1495,17 @@ export class LineFollowModel {
       active_is_turn =
         active_action !== Action.STRAIGHT && !routeActionIsFork(active_action);
       if (
+        previous_route !== RouteState.ROUTE_EXECUTING &&
+        this.route.state === RouteState.ROUTE_EXECUTING &&
+        !this.route.passing_junction &&
+        active_action === Action.STRAIGHT
+      ) {
+        this.hold_heading_rad = this.headingHistoryLookup(
+          now_ms,
+          this.route.entry_heading
+        );
+      }
+      if (
         previous_route === RouteState.ROUTE_EXECUTING &&
         this.route.state === RouteState.ROUTE_CLEARING &&
         !this.route.passing_junction &&
@@ -1536,7 +1549,14 @@ export class LineFollowModel {
           !this.route.barHoldActive(this.odometry.distance_cm)
         ) {
           const ref_h = this.postTurnExpectedHeading();
-          if (this.postTurnFrameAligned(obs, ref_h)) {
+          const settled_straight =
+            this.odometry.distance_cm - this.route.origin_cm >= 30.0 &&
+            routeIsNarrowLine(obs) &&
+            obs.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+            !routeGrayShowsBranch(obs) &&
+            Math.abs(obs.position) <= POST_TURN_CENTER_LIMIT &&
+            Math.abs(this.yaw_rate_rad_s) <= POST_TURN_ALIGNED_YAW_RATE_RAD_S;
+          if (this.postTurnFrameAligned(obs, ref_h) || settled_straight) {
             if (this.post_turn_align_samples < LINE_CONFIRM_SAMPLES) {
               ++this.post_turn_align_samples;
             }
@@ -1566,7 +1586,14 @@ export class LineFollowModel {
           !this.route.barHoldActive(this.odometry.distance_cm)
         ) {
           const ref_h = this.postTurnExpectedHeading();
-          if (this.postTurnFrameAligned(obs, ref_h)) {
+          const settled_straight =
+            this.odometry.distance_cm - this.route.origin_cm >= 30.0 &&
+            routeIsNarrowLine(obs) &&
+            obs.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
+            !routeGrayShowsBranch(obs) &&
+            Math.abs(obs.position) <= POST_TURN_CENTER_LIMIT &&
+            Math.abs(this.yaw_rate_rad_s) <= POST_TURN_ALIGNED_YAW_RATE_RAD_S;
+          if (this.postTurnFrameAligned(obs, ref_h) || settled_straight) {
             if (this.post_turn_align_samples < LINE_CONFIRM_SAMPLES) {
               ++this.post_turn_align_samples;
             }
@@ -1872,16 +1899,24 @@ export class LineFollowModel {
     let handled_by_route = false;
     if (this.preset_route_enabled && step) {
       const fork_bias = this.route.forkBiasDir(this.odometry.distance_cm);
+      const keep_bias =
+        fork_bias === 0 && this.route.state === RouteState.ROUTE_FOLLOW
+          ? this.route.sideDashKeepDir()
+          : 0;
+      const active_bias = fork_bias !== 0 ? fork_bias : keep_bias;
       const fork_sel =
-        fork_bias !== 0
-          ? graySelectForkPosition(obs.line_mask, fork_bias)
+        active_bias !== 0
+          ? graySelectForkPosition(obs.line_mask, active_bias)
           : { valid: false, position: 0 };
       const fork_track_ok =
-        fork_bias !== 0 &&
-        (this.route.state === RouteState.ROUTE_FOLLOW ||
-          this.route.state === RouteState.ROUTE_CANDIDATE ||
-          this.route.state === RouteState.ROUTE_EXECUTING ||
-          this.route.state === RouteState.ROUTE_CLEARING) &&
+        active_bias !== 0 &&
+        (fork_bias !== 0
+          ? this.route.state === RouteState.ROUTE_FOLLOW ||
+            this.route.state === RouteState.ROUTE_CANDIDATE ||
+            this.route.state === RouteState.ROUTE_EXECUTING ||
+            this.route.state === RouteState.ROUTE_CLEARING
+          : this.route.state === RouteState.ROUTE_FOLLOW &&
+            obs.line_mask !== GRAY_MASK_ALL) &&
         fork_sel.valid;
 
       if (this.route.barHoldActive(this.odometry.distance_cm)) {
@@ -1920,7 +1955,7 @@ export class LineFollowModel {
       } else if (
         (this.route.state === RouteState.ROUTE_FOLLOW ||
           this.route.state === RouteState.ROUTE_CANDIDATE) &&
-        this.route.isInsStraightPush()
+        (this.route.isInsStraightPush() || this.route.isInsHexagonArc())
       ) {
         handled_by_route = true;
         this.state = LineState.LINE_JUNCTION;
@@ -2065,18 +2100,39 @@ export class LineFollowModel {
         );
         let diff = 0.0;
         if (this.route.state === RouteState.ROUTE_EXECUTING && x.turning) {
-          const dir = this.route.turnTargetRad() >= 0.0 ? 1.0 : -1.0;
-          const R = HEXAGON_ARC_RADIUS_CM;
+          const target = this.route.turnTargetRad();
+          const dir = target >= 0.0 ? 1.0 : -1.0;
+          const R = routeStepHexagonRadiusCm(step);
           const yaw_scale =
             ODOMETRY_HEADING_SCALE > 0.1 ? ODOMETRY_HEADING_SCALE : 1.0;
-          const ff = (dir * axle * WHEEL_TRACK_CM) / (2.0 * R);
-          const omega_ref = dir * (axle / R);
-          const err = fastWrapRad(x.target_heading - this.odometry.heading_rad);
+          const exit_heading = this.route.entry_heading + target;
+          const rem_err = (exit_heading - this.odometry.heading_rad) * dir;
+          const settle_rad = routeCornerArcSettleRadR(target, axle, R);
+          const tight_hex = R <= CORNER_ARC_RADIUS_CM + 4.0;
+          const in_settle = tight_hex && rem_err < settle_rad;
+          const blend = !in_settle
+            ? 1.0
+            : Math.sqrt(Math.max(0.0, rem_err / settle_rad));
+          const ff = ((dir * axle * WHEEL_TRACK_CM) / (2.0 * R)) * blend;
+          const omega_ref = dir * (axle / R) * blend;
+          let err = fastWrapRad(x.target_heading - this.odometry.heading_rad);
+          if (in_settle && dir * err > 0.0) err *= blend;
+          const damping = in_settle
+            ? CORNER_ARC_SETTLE_DAMPING
+            : HEXAGON_ARC_YAW_DAMPING;
           diff =
             (ff +
               HEXAGON_ARC_HEADING_KP * err -
-              HEXAGON_ARC_YAW_DAMPING * (this.yaw_rate_rad_s - omega_ref)) /
+              damping * (this.yaw_rate_rad_s - omega_ref)) /
             yaw_scale;
+          if (tight_hex && rem_err > 0.0 && dir * this.yaw_rate_rad_s < 0.8) {
+            const min_diff = Math.min(
+              CORNER_ARC_SETTLE_MIN_DIFF_CM_S,
+              0.4 * axle
+            );
+            if (dir * diff < min_diff) diff = dir * min_diff;
+          }
+          arc_settle_decel = in_settle;
           diff = clampSym(diff, 0.9 * axle);
         } else {
           const ref_h =
@@ -2151,12 +2207,47 @@ export class LineFollowModel {
             base_speed,
             Math.max(outer, JUNCTION_PASS_SPEED_CM_S)
           );
-          this.straightTargets(
-            pass,
-            HEADING_KP_CM_S_PER_RAD *
-              fastWrapRad(this.route.entry_heading - this.odometry.heading_rad),
-            dt
-          );
+          if (
+            this.route.currentAction() === Action.STRAIGHT &&
+            !this.route.passing_junction
+          ) {
+            this.abnormal = false;
+            this.have_reliable = true;
+            this.last_reliable_ms = now_ms;
+            this.pid.reset();
+            let cross_err_cm = 0.0;
+            if (this.route.pose_mode && this.route.arc_anchor_valid) {
+              const out_w =
+                this.hold_heading_rad + this.route.start_heading_rad;
+              const ox = Math.cos(out_w);
+              const oy = Math.sin(out_w);
+              cross_err_cm =
+                (this.route.pose_axle_x_cm - this.route.arc_anchor_x_cm) *
+                  -oy +
+                (this.route.pose_axle_y_cm - this.route.arc_anchor_y_cm) * ox;
+            }
+            const next_spd = this.nextOuter(pass, dt);
+            const holdRes = this.computeHeadingHoldSteering(
+              this.hold_heading_rad,
+              cross_err_cm,
+              next_spd,
+              dt
+            );
+            if (!holdRes.success) {
+              this.stop(LineStopReason.LINE_STOP_FAULT);
+              return;
+            }
+            this.outerTargets(pass, holdRes.output, dt);
+          } else {
+            this.straightTargets(
+              pass,
+              HEADING_KP_CM_S_PER_RAD *
+                fastWrapRad(
+                  this.route.entry_heading - this.odometry.heading_rad
+                ),
+              dt
+            );
+          }
         } else if (arc_exec) {
           this.pid.reset();
           this.abnormal = false;
@@ -2311,7 +2402,8 @@ export class LineFollowModel {
           (routeIsClearLine(this.route, obs) &&
             stable &&
             this.route.exit_count >= LINE_CONFIRM_SAMPLES) ||
-          (this.route.passing_junction &&
+          ((this.route.passing_junction ||
+            this.route.ins_gap_samples >= LINE_CONFIRM_SAMPLES) &&
             narrow &&
             stable &&
             obs.white_count <= JUNCTION_STRAIGHT_EXIT_MAX_WIDTH &&
@@ -2545,9 +2637,12 @@ export class LineFollowModel {
           const arc_clearing_hold =
             this.route.arc_just_exited &&
             this.route.state === RouteState.ROUTE_CLEARING;
+          const straight_gap_hold =
+            this.route.state === RouteState.ROUTE_CANDIDATE &&
+            this.route.steps[this.route.index].action === Action.STRAIGHT;
           base =
             obs.kind === GrayKind.GRAY_NONE
-              ? arc_clearing_hold
+              ? arc_clearing_hold || straight_gap_hold
                 ? base_speed
                 : Math.min(base_speed, hold_speed)
               : Math.min(base_speed, ambig_speed);
